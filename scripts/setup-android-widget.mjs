@@ -47,17 +47,25 @@ public class MainActivity extends BridgeActivity {
 `;
 fs.writeFileSync(mainActivityPath, mainActivitySource, 'utf8');
 
-// 4. Add androidx.biometric dependency to app/build.gradle
+// 4. Patch versionCode, versionName, and androidx.biometric dependency in app/build.gradle
+const parsedVersionCode = Number.parseInt(process.env.ANDROID_VERSION_CODE || '', 10);
+const versionCode = Number.isFinite(parsedVersionCode) && parsedVersionCode >= 100 ? parsedVersionCode : 100;
+const versionName = (process.env.ANDROID_VERSION_NAME || '1.0.0').replace(/"/g, '');
+
 const buildGradlePath = path.join(root, 'android', 'app', 'build.gradle');
 if (fs.existsSync(buildGradlePath)) {
   let gradleContent = fs.readFileSync(buildGradlePath, 'utf8');
+  gradleContent = gradleContent
+    .replace(/versionCode\s+\d+/, `versionCode ${versionCode}`)
+    .replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
+
   if (!gradleContent.includes('androidx.biometric:biometric')) {
     gradleContent = gradleContent.replace(
       'dependencies {',
       'dependencies {\n    implementation "androidx.biometric:biometric:1.1.0"'
     );
-    fs.writeFileSync(buildGradlePath, gradleContent, 'utf8');
   }
+  fs.writeFileSync(buildGradlePath, gradleContent, 'utf8');
 }
 
 // 5. Patch AndroidManifest.xml with USE_BIOMETRIC, QuickLogActivity, and widget receivers
@@ -87,6 +95,7 @@ if (!manifest.includes('ExpenseWidgetProvider')) {
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="com.hisabkitab.expensetracker.ACTION_QUICK_LOG" />
             </intent-filter>
             <meta-data
@@ -100,6 +109,7 @@ if (!manifest.includes('ExpenseWidgetProvider')) {
             android:label="@string/widget_1x1_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -115,4 +125,6 @@ if (!manifest.includes('ExpenseWidgetProvider')) {
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
-console.log('Configured Hisab Kitab Android widgets and biometric lock plugin.');
+console.log(
+  `Configured Hisab Kitab Android widgets, biometric lock plugin, and version v${versionName} (${versionCode}).`
+);

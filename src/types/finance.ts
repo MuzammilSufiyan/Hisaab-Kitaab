@@ -52,6 +52,7 @@ export interface AppSettings {
 }
 
 export interface AppState {
+  schemaVersion?: number;
   expenses: Expense[];
   savingSessions: SavingSession[];
   settings: AppSettings;

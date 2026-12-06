@@ -28,7 +28,13 @@ public class ExpenseWidgetProvider extends AppWidgetProvider {
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
-        if (intent != null && ACTION_QUICK_LOG.equals(intent.getAction())) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+            updateAllWidgets(context);
+            return;
+        }
+        if (ACTION_QUICK_LOG.equals(action)) {
             double amount = intent.getDoubleExtra(EXTRA_AMOUNT, 0.0);
             String category = intent.getStringExtra(EXTRA_CATEGORY);
             String title = intent.getStringExtra(EXTRA_TITLE);

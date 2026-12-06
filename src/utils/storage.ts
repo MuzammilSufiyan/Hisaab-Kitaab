@@ -1,7 +1,40 @@
-import { AppState, Expense, SavingSession } from '../types/finance';
+import {
+  AppSettings,
+  AppState,
+  Expense,
+  ExpenseCategory,
+  PaymentMethod,
+  SavingEntry,
+  SavingSession,
+  SavingSessionKind,
+  SavingSessionStatus,
+} from '../types/finance';
 import { shiftDate, toLocalDateString } from './format';
 
 const STORAGE_KEY = 'tally_expense_tracker_v1';
+const CURRENT_SCHEMA_VERSION = 2;
+
+const DEFAULT_SETTINGS: AppSettings = {
+  currencySymbol: '$',
+  dailyBudget: 65,
+  monthlyBudget: 1800,
+};
+
+const VALID_CATEGORIES = new Set<ExpenseCategory>([
+  'food',
+  'groceries',
+  'transport',
+  'bills',
+  'shopping',
+  'health',
+  'leisure',
+  'charity',
+  'other',
+]);
+
+const VALID_METHODS = new Set<PaymentMethod>(['Card', 'Cash', 'Transfer']);
+const VALID_SESSION_STATUSES = new Set<SavingSessionStatus>(['active', 'completed', 'paused']);
+const VALID_SESSION_KINDS = new Set<SavingSessionKind>(['challenge', 'goal', 'sprint']);
 
 export function createSeedState(): AppState {
   const today = toLocalDateString();
@@ -279,13 +312,120 @@ export function createSeedState(): AppState {
   ];
 
   return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     expenses,
     savingSessions,
-    settings: {
-      currencySymbol: '$',
-      dailyBudget: 65,
-      monthlyBudget: 1800,
-    },
+    settings: { ...DEFAULT_SETTINGS },
+  };
+}
+
+function normalizeExpense(raw: unknown, fallbackIndex: number): Expense | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<Expense>;
+  const amount = Number(item.amount);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+
+  const today = toLocalDateString();
+  const category: ExpenseCategory =
+    typeof item.category === 'string' && VALID_CATEGORIES.has(item.category as ExpenseCategory)
+      ? (item.category as ExpenseCategory)
+      : 'other';
+  const method: PaymentMethod =
+    typeof item.method === 'string' && VALID_METHODS.has(item.method as PaymentMethod)
+      ? (item.method as PaymentMethod)
+      : 'Card';
+
+  return {
+    id: typeof item.id === 'string' && item.id ? item.id : `exp-migrated-${Date.now()}-${fallbackIndex}`,
+    title: typeof item.title === 'string' && item.title.trim() ? item.title : 'Expense',
+    amount,
+    category,
+    method,
+    date: typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : today,
+    time: typeof item.time === 'string' && /^\d{2}:\d{2}$/.test(item.time) ? item.time : '12:00',
+    createdAt:
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : Date.now(),
+  };
+}
+
+function normalizeSavingEntry(raw: unknown, fallbackIndex: number): SavingEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<SavingEntry>;
+  const amount = Number(item.amount);
+  if (!Number.isFinite(amount)) return null;
+
+  return {
+    id: typeof item.id === 'string' && item.id ? item.id : `se-migrated-${Date.now()}-${fallbackIndex}`,
+    amount,
+    note: typeof item.note === 'string' ? item.note : '',
+    date:
+      typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+        ? item.date
+        : toLocalDateString(),
+    createdAt:
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : Date.now(),
+  };
+}
+
+function normalizeSavingSession(raw: unknown, fallbackIndex: number): SavingSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<SavingSession>;
+  const targetAmount = Number(item.targetAmount);
+  const entries = Array.isArray(item.entries)
+    ? item.entries
+        .map((entry, idx) => normalizeSavingEntry(entry, idx))
+        .filter((entry): entry is SavingEntry => entry !== null)
+    : [];
+
+  const status: SavingSessionStatus =
+    typeof item.status === 'string' && VALID_SESSION_STATUSES.has(item.status as SavingSessionStatus)
+      ? (item.status as SavingSessionStatus)
+      : 'active';
+
+  const kind: SavingSessionKind =
+    typeof item.kind === 'string' && VALID_SESSION_KINDS.has(item.kind as SavingSessionKind)
+      ? (item.kind as SavingSessionKind)
+      : 'goal';
+
+  return {
+    id: typeof item.id === 'string' && item.id ? item.id : `sav-migrated-${Date.now()}-${fallbackIndex}`,
+    name: typeof item.name === 'string' && item.name.trim() ? item.name : 'Saving session',
+    description: typeof item.description === 'string' ? item.description : '',
+    targetAmount: Number.isFinite(targetAmount) && targetAmount > 0 ? targetAmount : 100,
+    startDate:
+      typeof item.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.startDate)
+        ? item.startDate
+        : toLocalDateString(),
+    endDate:
+      typeof item.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.endDate)
+        ? item.endDate
+        : null,
+    status,
+    kind,
+    entries,
+  };
+}
+
+function normalizeSettings(raw: unknown): AppSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
+  const s = raw as Partial<AppSettings>;
+  return {
+    currencySymbol:
+      typeof s.currencySymbol === 'string' && s.currencySymbol.trim()
+        ? s.currencySymbol
+        : DEFAULT_SETTINGS.currencySymbol,
+    dailyBudget:
+      typeof s.dailyBudget === 'number' && Number.isFinite(s.dailyBudget) && s.dailyBudget >= 1
+        ? s.dailyBudget
+        : DEFAULT_SETTINGS.dailyBudget,
+    monthlyBudget:
+      typeof s.monthlyBudget === 'number' && Number.isFinite(s.monthlyBudget) && s.monthlyBudget >= 1
+        ? s.monthlyBudget
+        : DEFAULT_SETTINGS.monthlyBudget,
   };
 }
 
@@ -297,16 +437,36 @@ export function loadAppState(): AppState {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
       return seed;
     }
-    const parsed = JSON.parse(raw) as Partial<AppState>;
-    if (!parsed.expenses || !parsed.savingSessions || !parsed.settings) {
-      const seed = createSeedState();
-      return seed;
+    const parsed = JSON.parse(raw) as Partial<AppState> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return createSeedState();
     }
-    return {
-      expenses: parsed.expenses,
-      savingSessions: parsed.savingSessions,
-      settings: parsed.settings,
+
+    const expenses = Array.isArray(parsed.expenses)
+      ? parsed.expenses
+          .map((item, idx) => normalizeExpense(item, idx))
+          .filter((item): item is Expense => item !== null)
+      : [];
+
+    const savingSessions = Array.isArray(parsed.savingSessions)
+      ? parsed.savingSessions
+          .map((item, idx) => normalizeSavingSession(item, idx))
+          .filter((item): item is SavingSession => item !== null)
+      : [];
+
+    const settings = normalizeSettings(parsed.settings);
+    const migrated: AppState = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      expenses,
+      savingSessions,
+      settings,
     };
+
+    if (parsed.schemaVersion !== CURRENT_SCHEMA_VERSION) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+    }
+
+    return migrated;
   } catch {
     return createSeedState();
   }
@@ -314,7 +474,13 @@ export function loadAppState(): AppState {
 
 export function saveAppState(state: AppState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...state,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      })
+    );
   } catch {
     // Ignore storage quota errors cleanly
   }

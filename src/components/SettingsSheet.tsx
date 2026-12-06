@@ -481,7 +481,7 @@ export function SettingsSheet({
           </div>
 
           {/* Data management */}
-          <div className="pt-3 border-t border-slate-100 space-y-2 pb-safe">
+          <div className="pt-3 border-t border-slate-100 space-y-2">
             <span className="block text-xs font-medium text-slate-500">Data management</span>
 
             {confirmAction === 'none' ? (
@@ -536,6 +536,13 @@ export function SettingsSheet({
                 </div>
               </div>
             )}
+          </div>
+
+          {/* Version info */}
+          <div className="pt-1 pb-safe text-center">
+            <span className="text-[11px] font-medium text-slate-400">
+              Hisab Kitab · v{import.meta.env.VITE_APP_VERSION || '1.0.0'}
+            </span>
           </div>
         </form>
       </div>
