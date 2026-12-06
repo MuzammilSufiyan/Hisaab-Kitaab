@@ -3,25 +3,37 @@
     android:id="@+id/widget_1x1_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_1x1_bg"
+    android:background="@android:color/transparent"
     android:gravity="center"
-    android:orientation="vertical"
-    android:padding="6dp">
+    android:orientation="vertical">
 
-    <ImageView
-        android:layout_width="24dp"
-        android:layout_height="24dp"
-        android:contentDescription="Quick log expense"
-        android:src="@drawable/ic_widget_plus" />
+    <LinearLayout
+        android:layout_width="54dp"
+        android:layout_height="54dp"
+        android:background="@drawable/widget_1x1_bg"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:contentDescription="Quick log expense"
+            android:src="@drawable/ic_widget_plus" />
+    </LinearLayout>
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="Log"
-        android:textColor="#F8FAFC"
-        android:textSize="10sp"
-        android:textStyle="bold"
-        android:maxLines="1" />
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:shadowColor="#99000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="2.5"
+        android:text="Quick Log"
+        android:textColor="#FFFFFF"
+        android:textSize="11sp"
+        android:textStyle="normal" />
 
 </LinearLayout>
