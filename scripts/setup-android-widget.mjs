@@ -72,6 +72,18 @@ if (!manifest.includes('ExpenseWidgetProvider')) {
                 android:name="android.appwidget.provider"
                 android:resource="@xml/hisab_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".QuickLogWidget1x1Provider"
+            android:exported="true"
+            android:label="@string/widget_1x1_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hisab_widget_1x1_info" />
+        </receiver>
     </application>`;
 
   if (!manifest.includes('</application>')) {
