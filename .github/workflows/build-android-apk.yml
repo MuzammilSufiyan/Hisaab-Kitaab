@@ -58,9 +58,9 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci --legacy-peer-deps
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
 
       - name: Build web bundle
@@ -75,13 +75,15 @@ jobs:
 
       - name: Generate Hisab Kitab launcher icons for Android
         run: |
-          python3 - <<'PY'
-          import os, subprocess, sys
-          try:
-              from PIL import Image, ImageDraw
-          except ImportError:
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pillow"])
-              from PIL import Image, ImageDraw
+          PY_BIN="python3"
+          if ! python3 -c "import PIL" >/dev/null 2>&1; then
+            python3 -m venv /tmp/pil-venv
+            /tmp/pil-venv/bin/pip install --quiet pillow
+            PY_BIN="/tmp/pil-venv/bin/python"
+          fi
+          "$PY_BIN" - <<'PY'
+          import os
+          from PIL import Image, ImageDraw
 
           src_path = "src/assets/images/hisab_kitab_icon_1796556560625.jpg"
           img = Image.open(src_path).convert("RGBA")
