@@ -95,58 +95,80 @@ export function DailyView({
   const monthRatio = settings.monthlyBudget > 0 ? monthTotal / settings.monthlyBudget : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 md:space-y-5 w-full max-w-full">
       {/* Top Grid: Summary + Date Scroller */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Daily Spend Card */}
+        {/* Daily Spend Card (includes compact Month-to-Date strip on mobile) */}
         <section
           aria-label="Daily budget summary"
-          className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 flex items-center justify-between gap-4"
+          className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span>{formatHumanDate(selectedDate, todayStr)}</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {dayExpenses.length} {dayExpenses.length === 1 ? 'entry' : 'entries'}
-              </span>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                <span>{formatHumanDate(selectedDate, todayStr)}</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {dayExpenses.length} {dayExpenses.length === 1 ? 'entry' : 'entries'}
+                </span>
+              </div>
+              <p className="mt-1 text-2xl sm:text-4xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
+                {formatCurrencyExact(dayTotal, settings.currencySymbol)}
+              </p>
+              <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium">
+                {isOverDaily ? (
+                  <>
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+                    <span className="text-rose-700 tabular-nums truncate">
+                      Over cap by {formatCurrency(Math.abs(remainingDaily), settings.currencySymbol)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                    <span className="text-slate-600 tabular-nums truncate">
+                      {formatCurrency(Math.max(0, remainingDaily), settings.currencySymbol)} left of{' '}
+                      {formatCurrency(settings.dailyBudget, settings.currencySymbol)}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
-            <p className="mt-1.5 text-3xl sm:text-4xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
-              {formatCurrencyExact(dayTotal, settings.currencySymbol)}
-            </p>
-            <div className="mt-2 flex items-center gap-1.5 text-xs font-medium">
-              {isOverDaily ? (
-                <>
-                  <AlertCircle className="w-3.5 h-3.5 text-rose-700 shrink-0" />
-                  <span className="text-rose-700 tabular-nums">
-                    Over daily cap by {formatCurrency(Math.abs(remainingDaily), settings.currencySymbol)}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                  <span className="text-slate-600 tabular-nums">
-                    {formatCurrency(Math.max(0, remainingDaily), settings.currencySymbol)} left of{' '}
-                    {formatCurrency(settings.dailyBudget, settings.currencySymbol)} limit
-                  </span>
-                </>
-              )}
-            </div>
+
+            <ProgressRing
+              progress={dailyRatio}
+              size={60}
+              strokeWidth={5.5}
+              strokeColor={isOverDaily ? '#BE123C' : dailyRatio > 0.85 ? '#B45309' : '#0F766E'}
+              label="Daily budget usage"
+            />
           </div>
 
-          <ProgressRing
-            progress={dailyRatio}
-            size={68}
-            strokeWidth={6}
-            strokeColor={isOverDaily ? '#BE123C' : dailyRatio > 0.85 ? '#B45309' : '#0F766E'}
-            label="Daily budget usage"
-          />
+          {/* Compact Month-to-Date inline bar on mobile */}
+          <div className="lg:hidden mt-3.5 pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-between text-xs text-slate-500 mb-1.5 tabular-nums">
+              <span>
+                Month: <strong className="font-semibold text-slate-800">{formatCurrency(monthTotal, settings.currencySymbol)}</strong>
+              </span>
+              <span>
+                {Math.round(monthRatio * 100)}% of {formatCurrency(settings.monthlyBudget, settings.currencySymbol)}
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  monthRatio > 1 ? 'bg-rose-700' : monthRatio > 0.85 ? 'bg-amber-600' : 'bg-teal-700'
+                }`}
+                style={{ width: `${Math.min(100, Math.round(monthRatio * 100))}%` }}
+              />
+            </div>
+          </div>
         </section>
 
-        {/* Month-to-Date Card */}
+        {/* Month-to-Date Card (desktop split) */}
         <section
           aria-label="Monthly budget pace"
-          className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-col justify-between gap-3"
+          className="hidden lg:flex lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 flex-col justify-between gap-3"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -158,7 +180,7 @@ export function DailyView({
             <button
               type="button"
               onClick={onOpenAdd}
-              className="hidden md:inline-flex min-h-[44px] px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.98] transition-all items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[44px] px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.98] transition-all items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Add expense</span>
@@ -183,30 +205,35 @@ export function DailyView({
       </div>
 
       {/* Horizontal Date Scroller + Calendar Jump */}
-      <section aria-label="Select day" className="bg-white rounded-2xl border border-slate-200/80 p-3">
-        <div className="flex items-center gap-2">
-          <div className="flex-1 grid grid-cols-7 gap-1 sm:gap-2">
+      <section aria-label="Select day" className="bg-white rounded-2xl border border-slate-200/80 p-2 sm:p-3">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="min-w-0 flex-1 grid grid-cols-7 gap-0.5 sm:gap-2">
             {dateRibbon.map((d) => {
               const parts = getDayChipParts(d);
               const isSelected = d === selectedDate;
+              const isToday = d === todayStr;
               const hasSpend = (spendByDate[d] || 0) > 0;
               return (
                 <button
                   key={d}
                   type="button"
                   onClick={() => onSelectDate(d)}
-                  className={`min-h-[58px] rounded-xl flex flex-col items-center justify-center py-1.5 px-1 transition-all ${
+                  className={`min-w-0 min-h-[54px] rounded-xl flex flex-col items-center justify-center py-1 px-0.5 transition-all ${
                     isSelected
                       ? 'bg-slate-900 text-white shadow-xs'
                       : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
                   <span
-                    className={`text-[10px] font-medium ${
-                      isSelected ? 'text-slate-300' : 'text-slate-400'
+                    className={`text-[10px] font-medium truncate max-w-full ${
+                      isSelected
+                        ? 'text-slate-300'
+                        : isToday
+                        ? 'text-teal-700 font-semibold'
+                        : 'text-slate-400'
                     }`}
                   >
-                    {d === todayStr ? 'Today' : parts.weekday}
+                    {parts.weekday}
                   </span>
                   <span className="text-sm font-semibold tabular-nums mt-0.5">{parts.dayNum}</span>
                   <span
@@ -225,7 +252,7 @@ export function DailyView({
           </div>
 
           <label
-            className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer relative shrink-0"
+            className="min-h-[44px] min-w-[40px] sm:min-w-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer relative shrink-0"
             title="Jump to specific date"
           >
             <Calendar className="w-4 h-4" />
@@ -243,12 +270,12 @@ export function DailyView({
       </section>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 flex-1">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 min-w-0 w-full">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 flex-1 min-w-0 w-full">
           <button
             type="button"
             onClick={() => setCategoryFilter('all')}
-            className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[38px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
               categoryFilter === 'all'
                 ? 'bg-slate-900 text-white'
                 : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'

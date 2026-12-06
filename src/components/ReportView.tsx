@@ -183,9 +183,9 @@ export function ReportView({
   return (
     <div className="space-y-5">
       {/* Period Selector & CSV Export */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0 w-full">
         <div
-          className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl overflow-x-auto no-scrollbar"
+          className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl overflow-x-auto no-scrollbar max-w-full w-full sm:w-auto"
           role="tablist"
           aria-label="Report period"
         >

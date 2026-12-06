@@ -90,17 +90,17 @@ export function SavingsView({
       {/* Savings Overview Hero Card */}
       <section
         aria-label="Saving sessions summary"
-        className="bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
             <span>Total across saving sessions</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{summary.activeCount} active</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{summary.completedCount} completed</span>
           </div>
-          <p className="mt-1.5 text-3xl sm:text-4xl font-bold font-mono tabular-nums text-teal-700">
+          <p className="mt-1.5 text-2xl sm:text-4xl font-bold font-mono tabular-nums text-teal-700">
             {formatCurrencyExact(summary.totalSaved, settings.currencySymbol)}
           </p>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
@@ -111,7 +111,7 @@ export function SavingsView({
         <button
           type="button"
           onClick={onOpenNewSession}
-          className="min-h-[46px] px-5 py-2.5 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>New saving session</span>
@@ -119,7 +119,7 @@ export function SavingsView({
       </section>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
         {STATUS_FILTERS.map((f) => {
           const count =
             f.id === 'all'

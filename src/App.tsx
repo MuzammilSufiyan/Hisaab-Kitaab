@@ -230,17 +230,17 @@ export default function App() {
       : 'Focused sprints, challenges, and goal jars';
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F6F7F9] text-slate-900">
-      {/* Desktop & Mobile Top Header (non-sticky on mobile to maximize scrollable canvas) */}
-      <header className="bg-white border-b border-slate-200/80 md:sticky md:top-0 md:z-30">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
+    <div className="h-dvh overflow-hidden md:h-auto md:min-h-dvh md:overflow-visible flex flex-col w-full max-w-full bg-[#F6F7F9] text-slate-900">
+      {/* App Header (pinned in mobile shell, sticky on desktop) */}
+      <header className="shrink-0 bg-white border-b border-slate-200/80 md:sticky md:top-0 z-30 w-full">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 md:gap-8">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab('daily');
             }}
-            className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
             <span className="w-8 h-8 rounded-xl overflow-hidden bg-[#0C3B2E] flex items-center justify-center shadow-xs shrink-0">
               {!iconError ? (
@@ -295,7 +295,7 @@ export default function App() {
               type="button"
               onClick={() => setSettingsOpen(true)}
               aria-label="Budgets and preferences"
-              className="md:hidden min-h-[44px] px-3 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="md:hidden min-h-[44px] px-2.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <SlidersHorizontal className="w-4 h-4" />
               <span>Budgets</span>
@@ -304,15 +304,20 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main id="top" className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-12">
+      {/* Main Scrollable Content */}
+      <main
+        id="top"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain md:overflow-visible max-w-5xl w-full mx-auto px-3.5 sm:px-6 pt-3.5 md:pt-5 pb-5 md:pb-12"
+      >
         {/* View Subheader */}
-        <div className="flex items-end justify-between gap-4 mb-5">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+        <div className="flex items-center md:items-end justify-between gap-4 mb-3.5 md:mb-5">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
               {sectionTitle}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{sectionSubtitle}</p>
+            <p className="hidden md:block text-xs sm:text-sm text-slate-500 mt-0.5">
+              {sectionSubtitle}
+            </p>
           </div>
 
           <button
@@ -361,46 +366,52 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar (under 15% viewport height cap) */}
+      {/* Mobile Bottom Navigation Bar (flex-anchored inside viewport, zero horizontal overflow) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-safe"
+        className="md:hidden shrink-0 w-full max-w-full z-40 bg-white border-t border-slate-200/90 pb-safe"
       >
-        <div className="grid grid-cols-4 items-center h-[62px] px-2">
+        <div className="grid grid-cols-4 items-center h-[60px] px-2 gap-1 w-full">
           <button
             type="button"
             onClick={() => setActiveTab('daily')}
-            className={`min-h-[48px] flex flex-col items-center justify-center rounded-xl transition-colors ${
+            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
               activeTab === 'daily' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
             }`}
           >
-            <CalendarDays className="w-5 h-5" />
-            <span className="text-[11px] font-medium tracking-tight mt-1">Daily</span>
+            <CalendarDays className="w-5 h-5 shrink-0" />
+            <span className="text-[11px] font-medium tracking-tight mt-0.5 truncate max-w-full">
+              Daily
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('report')}
-            className={`min-h-[48px] flex flex-col items-center justify-center rounded-xl transition-colors ${
+            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
               activeTab === 'report' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
             }`}
           >
-            <BarChart3 className="w-5 h-5" />
-            <span className="text-[11px] font-medium tracking-tight mt-1">Report</span>
+            <BarChart3 className="w-5 h-5 shrink-0" />
+            <span className="text-[11px] font-medium tracking-tight mt-0.5 truncate max-w-full">
+              Report
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('savings')}
-            className={`min-h-[48px] flex flex-col items-center justify-center rounded-xl transition-colors ${
+            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
               activeTab === 'savings' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
             }`}
           >
-            <Vault className="w-5 h-5" />
-            <span className="text-[11px] font-medium tracking-tight mt-1">Savings</span>
+            <Vault className="w-5 h-5 shrink-0" />
+            <span className="text-[11px] font-medium tracking-tight mt-0.5 truncate max-w-full">
+              Savings
+            </span>
           </button>
 
-          <div className="flex items-center justify-center px-1">
+          <div className="min-w-0 flex items-center justify-center pl-0.5">
             <button
               type="button"
               onClick={
@@ -409,10 +420,10 @@ export default function App() {
                   : openAddExpense
               }
               aria-label={activeTab === 'savings' ? 'New saving session' : 'Add daily expense'}
-              className="w-full min-h-[44px] rounded-xl bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1 active:scale-[0.97] transition-transform shadow-sm shadow-teal-900/15"
+              className="w-full min-h-[42px] px-2 rounded-xl bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1 active:scale-[0.97] transition-transform shadow-sm shadow-teal-900/15 whitespace-nowrap overflow-hidden"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>{activeTab === 'savings' ? 'Session' : 'Add'}</span>
+              <span className="truncate">{activeTab === 'savings' ? 'Session' : 'Add'}</span>
             </button>
           </div>
         </div>
