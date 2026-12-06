@@ -27,7 +27,7 @@ const resSrc = path.join(widgetSrcDir, 'res');
 const resDest = path.join(androidAppDir, 'res');
 fs.cpSync(resSrc, resDest, { recursive: true, force: true });
 
-// 3. Register HisabWidgetPlugin in MainActivity.java
+// 3. Register HisabWidgetPlugin & HisabBiometricPlugin in MainActivity.java
 const mainActivityPath = path.join(packagePath, 'MainActivity.java');
 const mainActivitySource = `package com.hisabkitab.expensetracker;
 
@@ -39,6 +39,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(HisabWidgetPlugin.class);
+        registerPlugin(HisabBiometricPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }
@@ -46,9 +47,29 @@ public class MainActivity extends BridgeActivity {
 `;
 fs.writeFileSync(mainActivityPath, mainActivitySource, 'utf8');
 
-// 4. Patch AndroidManifest.xml with QuickLogActivity and ExpenseWidgetProvider
+// 4. Add androidx.biometric dependency to app/build.gradle
+const buildGradlePath = path.join(root, 'android', 'app', 'build.gradle');
+if (fs.existsSync(buildGradlePath)) {
+  let gradleContent = fs.readFileSync(buildGradlePath, 'utf8');
+  if (!gradleContent.includes('androidx.biometric:biometric')) {
+    gradleContent = gradleContent.replace(
+      'dependencies {',
+      'dependencies {\n    implementation "androidx.biometric:biometric:1.1.0"'
+    );
+    fs.writeFileSync(buildGradlePath, gradleContent, 'utf8');
+  }
+}
+
+// 5. Patch AndroidManifest.xml with USE_BIOMETRIC, QuickLogActivity, and widget receivers
 const manifestPath = path.join(androidAppDir, 'AndroidManifest.xml');
 let manifest = fs.readFileSync(manifestPath, 'utf8');
+
+if (!manifest.includes('android.permission.USE_BIOMETRIC')) {
+  manifest = manifest.replace(
+    '</manifest>',
+    '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n</manifest>'
+  );
+}
 
 if (!manifest.includes('ExpenseWidgetProvider')) {
   const widgetDeclarations = `
@@ -90,7 +111,8 @@ if (!manifest.includes('ExpenseWidgetProvider')) {
     throw new Error('Could not find </application> closing tag in AndroidManifest.xml');
   }
   manifest = manifest.replace('</application>', widgetDeclarations);
-  fs.writeFileSync(manifestPath, manifest, 'utf8');
 }
 
-console.log('Configured Hisab Kitab Android home screen widget and plugin.');
+fs.writeFileSync(manifestPath, manifest, 'utf8');
+
+console.log('Configured Hisab Kitab Android widgets and biometric lock plugin.');

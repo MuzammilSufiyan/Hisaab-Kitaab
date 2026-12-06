@@ -19,12 +19,20 @@ import {
 import { getSessionTotal, toLocalDateString } from './utils/format';
 import { createSeedState, loadAppState, saveAppState } from './utils/storage';
 import { consumeWidgetExpenses, syncWidgetSummary } from './utils/widgetBridge';
+import {
+  AppLockConfig,
+  checkBiometricSupport,
+  loadAppLockConfig,
+  promptBiometricAuth,
+  saveAppLockConfig,
+} from './utils/appLock';
 import { DailyView } from './components/DailyView';
 import { ReportView } from './components/ReportView';
 import { SavingsView } from './components/SavingsView';
 import { ExpenseSheet } from './components/ExpenseSheet';
 import { NewSessionSheet, SessionEntrySheet } from './components/SavingSessionSheet';
 import { SettingsSheet } from './components/SettingsSheet';
+import { LockScreen } from './components/LockScreen';
 
 const NAV_ITEMS: { id: ActiveTab; label: string; desktopLabel: string }[] = [
   { id: 'daily', label: 'Daily', desktopLabel: 'Daily' },
@@ -47,7 +55,52 @@ export default function App() {
     mode: 'deposit' | 'withdraw';
   }>({ session: null, mode: 'deposit' });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [lockConfig, setLockConfig] = useState<AppLockConfig>(() => loadAppLockConfig());
+  const [isLocked, setIsLocked] = useState<boolean>(() => loadAppLockConfig().enabled);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
   const widgetHydratedRef = useRef(false);
+  const lastBackgroundAtRef = useRef<number | null>(null);
+  const biometricBusyRef = useRef(false);
+
+  useEffect(() => {
+    void checkBiometricSupport().then((res) => {
+      setBiometricAvailable(res.hasBiometric);
+    });
+  }, []);
+
+  useEffect(() => {
+    saveAppLockConfig(lockConfig);
+  }, [lockConfig]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!biometricBusyRef.current) {
+          lastBackgroundAtRef.current = Date.now();
+        }
+        return;
+      }
+
+      if (
+        document.visibilityState === 'visible' &&
+        lockConfig.enabled &&
+        !biometricBusyRef.current &&
+        lastBackgroundAtRef.current !== null
+      ) {
+        const elapsed = Date.now() - lastBackgroundAtRef.current;
+        lastBackgroundAtRef.current = null;
+        if (
+          lockConfig.timeout === 'immediate' ||
+          (lockConfig.timeout === '1min' && elapsed >= 60_000)
+        ) {
+          setIsLocked(true);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [lockConfig.enabled, lockConfig.timeout]);
 
   useEffect(() => {
     saveAppState(state);
@@ -508,11 +561,38 @@ export default function App() {
       <SettingsSheet
         open={settingsOpen}
         settings={state.settings}
+        lockConfig={lockConfig}
+        biometricAvailable={biometricAvailable}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
+        onUpdateLockConfig={(next) => {
+          setLockConfig(next);
+          if (!next.enabled) setIsLocked(false);
+        }}
+        onLockNow={() => {
+          if (lockConfig.enabled) setIsLocked(true);
+        }}
         onResetSample={handleResetSample}
         onClearAll={handleClearAll}
       />
+
+      {isLocked && lockConfig.enabled && (
+        <LockScreen
+          pinHash={lockConfig.pinHash}
+          biometricEnabled={lockConfig.biometricEnabled}
+          biometricAvailable={biometricAvailable}
+          onUnlock={() => setIsLocked(false)}
+          onPromptBiometric={async () => {
+            biometricBusyRef.current = true;
+            try {
+              const res = await promptBiometricAuth(false);
+              return res.success;
+            } finally {
+              biometricBusyRef.current = false;
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
