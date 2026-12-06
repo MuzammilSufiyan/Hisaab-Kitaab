@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   BarChart3,
@@ -18,6 +18,7 @@ import {
 } from './types/finance';
 import { getSessionTotal, toLocalDateString } from './utils/format';
 import { createSeedState, loadAppState, saveAppState } from './utils/storage';
+import { consumeWidgetExpenses, syncWidgetSummary } from './utils/widgetBridge';
 import { DailyView } from './components/DailyView';
 import { ReportView } from './components/ReportView';
 import { SavingsView } from './components/SavingsView';
@@ -46,10 +47,59 @@ export default function App() {
     mode: 'deposit' | 'withdraw';
   }>({ session: null, mode: 'deposit' });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const widgetHydratedRef = useRef(false);
 
   useEffect(() => {
     saveAppState(state);
+    if (widgetHydratedRef.current) {
+      void syncWidgetSummary(state.expenses, state.settings);
+    }
   }, [state]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const pullWidgetExpenses = async () => {
+      const incoming = await consumeWidgetExpenses();
+      if (cancelled) return;
+      widgetHydratedRef.current = true;
+      if (incoming.length > 0) {
+        setState((prev) => {
+          const existingIds = new Set(prev.expenses.map((e) => e.id));
+          const uniqueIncoming = incoming.filter((e) => !existingIds.has(e.id));
+          if (uniqueIncoming.length === 0) return prev;
+          return {
+            ...prev,
+            expenses: [...uniqueIncoming, ...prev.expenses],
+          };
+        });
+      } else {
+        setState((prev) => {
+          void syncWidgetSummary(prev.expenses, prev.settings);
+          return prev;
+        });
+      }
+    };
+
+    void pullWidgetExpenses();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pullWidgetExpenses();
+      }
+    };
+    const onFocus = () => {
+      void pullWidgetExpenses();
+    };
+
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
 
   const handleSaveExpense = (
     expenseData: Omit<Expense, 'id' | 'createdAt'>,

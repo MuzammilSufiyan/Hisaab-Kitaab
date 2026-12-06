@@ -73,6 +73,9 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Configure Hisab Kitab Android home screen widget
+        run: node scripts/setup-android-widget.mjs
+
       - name: Generate Hisab Kitab launcher icons for Android
         run: |
           PY_BIN="python3"

@@ -1,0 +1,103 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { AppSettings, Expense, ExpenseCategory, PaymentMethod } from '../types/finance';
+import { CATEGORIES, toLocalDateString } from './format';
+
+interface RawWidgetExpense {
+  id?: string;
+  title?: string;
+  amount?: number;
+  category?: string;
+  method?: string;
+  date?: string;
+  time?: string;
+  createdAt?: number;
+}
+
+interface HisabWidgetPlugin {
+  consumePendingExpenses(): Promise<{ expenses?: RawWidgetExpense[] }>;
+  syncSummary(payload: {
+    todayDate: string;
+    todayTotal: number;
+    currencySymbol: string;
+    dailyBudget: number;
+  }): Promise<void>;
+}
+
+const HisabWidget = registerPlugin<HisabWidgetPlugin>('HisabWidget');
+
+const VALID_METHODS: PaymentMethod[] = ['Card', 'Cash', 'Transfer'];
+
+function sanitizeCategory(raw?: string): ExpenseCategory {
+  if (raw && raw in CATEGORIES) {
+    return raw as ExpenseCategory;
+  }
+  return 'other';
+}
+
+function sanitizeMethod(raw?: string): PaymentMethod {
+  if (raw && VALID_METHODS.includes(raw as PaymentMethod)) {
+    return raw as PaymentMethod;
+  }
+  return 'Card';
+}
+
+export async function consumeWidgetExpenses(): Promise<Expense[]> {
+  if (!Capacitor.isNativePlatform()) {
+    return [];
+  }
+  try {
+    const res = await HisabWidget.consumePendingExpenses();
+    const rawList = Array.isArray(res?.expenses) ? res.expenses : [];
+    const today = toLocalDateString();
+    const cleaned: Expense[] = [];
+
+    for (const item of rawList) {
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const category = sanitizeCategory(item.category);
+      cleaned.push({
+        id:
+          typeof item.id === 'string' && item.id.trim()
+            ? item.id
+            : `wgt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title:
+          typeof item.title === 'string' && item.title.trim()
+            ? item.title.trim()
+            : CATEGORIES[category].label,
+        amount: Math.round(amount * 100) / 100,
+        category,
+        method: sanitizeMethod(item.method),
+        date: typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : today,
+        time: typeof item.time === 'string' && /^\d{2}:\d{2}$/.test(item.time) ? item.time : '12:00',
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+      });
+    }
+    return cleaned;
+  } catch {
+    return [];
+  }
+}
+
+export async function syncWidgetSummary(
+  expenses: Expense[],
+  settings: AppSettings
+): Promise<void> {
+  if (!Capacitor.isNativePlatform()) {
+    return;
+  }
+  try {
+    const todayDate = toLocalDateString();
+    const todayTotal = expenses
+      .filter((e) => e.date === todayDate)
+      .reduce((sum, e) => sum + e.amount, 0);
+
+    await HisabWidget.syncSummary({
+      todayDate,
+      todayTotal: Math.round(todayTotal * 100) / 100,
+      currencySymbol: settings.currencySymbol,
+      dailyBudget: settings.dailyBudget,
+    });
+  } catch {
+    // Ignore if widget plugin is unavailable
+  }
+}

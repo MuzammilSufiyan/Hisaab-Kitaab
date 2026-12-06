@@ -1,0 +1,84 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = process.cwd();
+const androidAppDir = path.join(root, 'android', 'app', 'src', 'main');
+const packagePath = path.join(androidAppDir, 'java', 'com', 'hisabkitab', 'expensetracker');
+const widgetSrcDir = path.join(root, 'android-widget');
+
+if (!fs.existsSync(androidAppDir)) {
+  throw new Error('android/ directory does not exist. Run "npx cap add android" first.');
+}
+
+// 1. Copy Java sources for the home screen widget, dialog, storage, and Capacitor plugin
+fs.mkdirSync(packagePath, { recursive: true });
+const javaFiles = fs.readdirSync(path.join(widgetSrcDir, 'java'));
+for (const file of javaFiles) {
+  if (file.endsWith('.java')) {
+    fs.copyFileSync(
+      path.join(widgetSrcDir, 'java', file),
+      path.join(packagePath, file)
+    );
+  }
+}
+
+// 2. Copy Android widget layouts, drawables, XML metadata, and values
+const resSrc = path.join(widgetSrcDir, 'res');
+const resDest = path.join(androidAppDir, 'res');
+fs.cpSync(resSrc, resDest, { recursive: true, force: true });
+
+// 3. Register HisabWidgetPlugin in MainActivity.java
+const mainActivityPath = path.join(packagePath, 'MainActivity.java');
+const mainActivitySource = `package com.hisabkitab.expensetracker;
+
+import android.os.Bundle;
+import androidx.activity.EdgeToEdge;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(HisabWidgetPlugin.class);
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+    }
+}
+`;
+fs.writeFileSync(mainActivityPath, mainActivitySource, 'utf8');
+
+// 4. Patch AndroidManifest.xml with QuickLogActivity and ExpenseWidgetProvider
+const manifestPath = path.join(androidAppDir, 'AndroidManifest.xml');
+let manifest = fs.readFileSync(manifestPath, 'utf8');
+
+if (!manifest.includes('ExpenseWidgetProvider')) {
+  const widgetDeclarations = `
+        <activity
+            android:name=".QuickLogActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/HisabQuickDialogTheme"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
+        <receiver
+            android:name=".ExpenseWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.hisabkitab.expensetracker.ACTION_QUICK_LOG" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hisab_widget_info" />
+        </receiver>
+    </application>`;
+
+  if (!manifest.includes('</application>')) {
+    throw new Error('Could not find </application> closing tag in AndroidManifest.xml');
+  }
+  manifest = manifest.replace('</application>', widgetDeclarations);
+  fs.writeFileSync(manifestPath, manifest, 'utf8');
+}
+
+console.log('Configured Hisab Kitab Android home screen widget and plugin.');
