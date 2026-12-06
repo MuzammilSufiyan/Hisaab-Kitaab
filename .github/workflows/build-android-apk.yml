@@ -1,0 +1,201 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'APK build variant'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Hisab Kitab Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Initialize and sync Capacitor Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Generate Hisab Kitab launcher icons for Android
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, sys
+          try:
+              from PIL import Image, ImageDraw
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pillow"])
+              from PIL import Image, ImageDraw
+
+          src_path = "src/assets/images/hisab_kitab_icon_1796556560625.jpg"
+          img = Image.open(src_path).convert("RGBA")
+          w, h = img.size
+          # Crop the centered emblem squircle cleanly (~54% of source frame)
+          crop_size = int(min(w, h) * 0.54)
+          left = (w - crop_size) // 2
+          top = (h - crop_size) // 2
+          cropped = img.crop((left, top, left + crop_size, top + crop_size))
+
+          densities = {
+              "mdpi": (48, 108),
+              "hdpi": (72, 162),
+              "xhdpi": (96, 216),
+              "xxhdpi": (144, 324),
+              "xxxhdpi": (192, 432),
+          }
+
+          res_root = "android/app/src/main/res"
+          for density, (icon_px, fg_px) in densities.items():
+              out_dir = os.path.join(res_root, f"mipmap-{density}")
+              os.makedirs(out_dir, exist_ok=True)
+
+              square = cropped.resize((icon_px, icon_px), Image.Resampling.LANCZOS)
+              square.save(os.path.join(out_dir, "ic_launcher.png"))
+
+              # Circular masked launcher icon
+              mask = Image.new("L", (icon_px, icon_px), 0)
+              draw = ImageDraw.Draw(mask)
+              draw.ellipse((0, 0, icon_px - 1, icon_px - 1), fill=255)
+              round_icon = Image.new("RGBA", (icon_px, icon_px), (0, 0, 0, 0))
+              round_icon.paste(square, (0, 0), mask)
+              round_icon.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              # Adaptive foreground with safe-zone padding over matching emerald background
+              fg_canvas = Image.new("RGBA", (fg_px, fg_px), (12, 59, 46, 255))
+              inner_px = int(fg_px * 0.72)
+              inner = cropped.resize((inner_px, inner_px), Image.Resampling.LANCZOS)
+              offset = (fg_px - inner_px) // 2
+              fg_canvas.paste(inner, (offset, offset))
+              fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+          values_dir = os.path.join(res_root, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          bg_xml = os.path.join(values_dir, "ic_launcher_background.xml")
+          with open(bg_xml, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0C3B2E</color>\n</resources>\n')
+          PY
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+
+      - name: Build Debug APK
+        if: inputs.build_type != 'release'
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Build Release APK
+        if: inputs.build_type == 'release'
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Sign Release APK (if keystore secrets are configured)
+        if: inputs.build_type == 'release'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Keystore secrets not configured; keeping unsigned release APK."
+            exit 0
+          fi
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > release-keystore.jks
+          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="android/app/build/outputs/apk/release/app-release-aligned.apk"
+          SIGNED_APK="android/app/build/outputs/apk/release/app-release.apk"
+          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks release-keystore.jks \
+            --ks-pass "env:KEYSTORE_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "env:KEY_PASSWORD" \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+          rm -f release-keystore.jks "$ALIGNED_APK"
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p artifacts
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk artifacts/hisab-kitab-release.apk
+          elif [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/hisab-kitab-release-unsigned.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/hisab-kitab-debug.apk
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hisab-kitab-android-apk
+          path: artifacts/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Attach APK to GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.apk

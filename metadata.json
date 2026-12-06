@@ -1,0 +1,6 @@
+{
+  "name": "Tally — Daily Expense & Saving Sessions",
+  "description": "Lightweight mobile-first tracker for daily expenses, overall spending reports, and saving sessions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
