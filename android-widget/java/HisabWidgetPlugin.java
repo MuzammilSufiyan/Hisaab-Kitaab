@@ -1,5 +1,6 @@
 package com.hisabkitab.expensetracker;
 
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import androidx.core.content.FileProvider;
@@ -77,6 +78,7 @@ public class HisabWidgetPlugin extends Plugin {
             sendIntent.setType(mimeType == null || mimeType.isEmpty() ? "text/plain" : mimeType);
             sendIntent.putExtra(Intent.EXTRA_STREAM, uri);
             sendIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
+            sendIntent.setClipData(ClipData.newRawUri("", uri));
             sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
             Intent chooser = Intent.createChooser(sendIntent, "Save or share " + safeName);

@@ -312,6 +312,57 @@ export function SettingsSheet({
             <span>Save budgets</span>
           </button>
 
+          {/* Backup & Export All Records */}
+          <div className="pt-3 border-t border-slate-100 space-y-2.5">
+            <div>
+              <span className="block text-xs font-semibold text-slate-800">
+                Backup & export all records
+              </span>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Includes expenses, saving sessions, gratuitous loans, and budget settings.
+              </p>
+            </div>
+
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => void handleRestoreFileChange(e)}
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={exportingBackup}
+                onClick={() => void handleExportClick()}
+                className="min-h-[44px] px-3 rounded-xl border border-teal-200 bg-teal-50/70 text-xs font-semibold text-teal-800 hover:bg-teal-100/70 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{exportingBackup ? 'Exporting…' : 'Export all records'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span>Restore backup</span>
+              </button>
+            </div>
+
+            {backupMessage && (
+              <p className="text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200/80 rounded-xl px-3 py-2">
+                {backupMessage}
+              </p>
+            )}
+            {backupError && (
+              <p className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200/80 rounded-xl px-3 py-2" role="alert">
+                {backupError}
+              </p>
+            )}
+          </div>
+
           {/* App Lock Section */}
           <div className="pt-3 border-t border-slate-100 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -574,45 +625,6 @@ export function SettingsSheet({
           {/* Data management */}
           <div className="pt-3 border-t border-slate-100 space-y-2.5">
             <span className="block text-xs font-medium text-slate-500">Data management</span>
-
-            <input
-              ref={backupInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => void handleRestoreFileChange(e)}
-            />
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={exportingBackup}
-                onClick={() => void handleExportClick()}
-                className="min-h-[44px] px-3 rounded-xl border border-teal-200 bg-teal-50/70 text-xs font-medium text-teal-800 hover:bg-teal-100/70 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{exportingBackup ? 'Exporting…' : 'Export backup'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => backupInputRef.current?.click()}
-                className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5 shrink-0" />
-                <span>Restore backup</span>
-              </button>
-            </div>
-
-            {backupMessage && (
-              <p className="text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200/80 rounded-xl px-3 py-2">
-                {backupMessage}
-              </p>
-            )}
-            {backupError && (
-              <p className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200/80 rounded-xl px-3 py-2" role="alert">
-                {backupError}
-              </p>
-            )}
 
             {confirmAction === 'none' ? (
               <div className="grid grid-cols-2 gap-2">

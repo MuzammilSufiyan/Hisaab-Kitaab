@@ -46,6 +46,18 @@ export function ReportView({
   const [period, setPeriod] = useState<ReportPeriod>('week');
   const [hoveredDay, setHoveredDay] = useState<string | null>(null);
   const [expandedCategory, setExpandedCategory] = useState<ExpenseCategory | null>(null);
+  const [csvStatus, setCsvStatus] = useState<'idle' | 'exporting' | 'done'>('idle');
+
+  const handleExportCsv = async () => {
+    setCsvStatus('exporting');
+    try {
+      await exportExpensesToCsv(periodExpenses, settings.currencySymbol);
+      setCsvStatus('done');
+      window.setTimeout(() => setCsvStatus('idle'), 2000);
+    } catch {
+      setCsvStatus('idle');
+    }
+  };
 
   const dateBounds = useMemo(() => {
     if (period === 'week') {
@@ -209,12 +221,18 @@ export function ReportView({
 
         <button
           type="button"
-          onClick={() => exportExpensesToCsv(periodExpenses, settings.currencySymbol)}
-          disabled={periodExpenses.length === 0}
+          onClick={() => void handleExportCsv()}
+          disabled={periodExpenses.length === 0 || csvStatus === 'exporting'}
           className="min-h-[42px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>Export CSV ({periodExpenses.length})</span>
+          <span>
+            {csvStatus === 'exporting'
+              ? 'Exporting…'
+              : csvStatus === 'done'
+              ? 'Exported'
+              : `Export CSV (${periodExpenses.length})`}
+          </span>
         </button>
       </div>
 

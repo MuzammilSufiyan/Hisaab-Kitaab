@@ -16,11 +16,11 @@ on:
       build_type:
         description: 'APK build variant'
         required: true
-        default: 'debug'
+        default: 'release'
         type: choice
         options:
-          - debug
           - release
+          - debug
 
 permissions:
   contents: write
@@ -34,7 +34,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Determine app version
+      - name: Determine app version and build variant
         id: version
         run: |
           VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
@@ -43,9 +43,15 @@ jobs:
           else
             VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
           fi
+          if [[ "${GITHUB_EVENT_NAME:-}" == "workflow_dispatch" && "${{ inputs.build_type }}" == "debug" ]]; then
+            IS_DEBUG_BUILD="true"
+          else
+            IS_DEBUG_BUILD="false"
+          fi
           echo "ANDROID_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "VITE_APP_VERSION=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "IS_DEBUG_BUILD=$IS_DEBUG_BUILD" >> "$GITHUB_ENV"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
@@ -151,15 +157,59 @@ jobs:
               f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0C3B2E</color>\n</resources>\n')
           PY
 
+      - name: Restore persistent release signing keystore cache
+        if: env.IS_DEBUG_BUILD != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/hisab-kitab-release.jks
+          key: ${{ runner.os }}-hisab-kitab-release-keystore-v1
+
+      - name: Ensure consistent release signing keystore
+        if: env.IS_DEBUG_BUILD != 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p ~/.android
+          KEYSTORE_PATH="$HOME/.android/hisab-kitab-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "HISAB_RELEASE_SIGNING_SOURCE=secret" >> "$GITHUB_ENV"
+            echo "HISAB_RELEASE_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-hisab-kitab-release-key}" >> "$GITHUB_ENV"
+            echo "HISAB_RELEASE_KEY_ALIAS=${KEY_ALIAS:-hisabkitab}" >> "$GITHUB_ENV"
+            echo "HISAB_RELEASE_KEY_PASSWORD=${KEY_PASSWORD:-hisab-kitab-release-key}" >> "$GITHUB_ENV"
+          else
+            if [ ! -f "$KEYSTORE_PATH" ]; then
+              keytool -genkeypair -v \
+                -keystore "$KEYSTORE_PATH" \
+                -storepass "hisab-kitab-release-key" \
+                -alias "hisabkitab" \
+                -keypass "hisab-kitab-release-key" \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 36500 \
+                -dname "CN=Hisab Kitab,O=HisabKitab,C=US"
+              echo "HISAB_RELEASE_SIGNING_SOURCE=cached-generated" >> "$GITHUB_ENV"
+            else
+              echo "HISAB_RELEASE_SIGNING_SOURCE=cached-restored" >> "$GITHUB_ENV"
+            fi
+            echo "HISAB_RELEASE_KEYSTORE_PASSWORD=hisab-kitab-release-key" >> "$GITHUB_ENV"
+            echo "HISAB_RELEASE_KEY_ALIAS=hisabkitab" >> "$GITHUB_ENV"
+            echo "HISAB_RELEASE_KEY_PASSWORD=hisab-kitab-release-key" >> "$GITHUB_ENV"
+          fi
+          echo "HISAB_RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
       - name: Restore persistent debug signing keystore cache
-        if: inputs.build_type != 'release'
+        if: env.IS_DEBUG_BUILD == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: ${{ runner.os }}-hisab-kitab-debug-keystore-v1
 
       - name: Ensure consistent debug signing keystore
-        if: inputs.build_type != 'release'
+        if: env.IS_DEBUG_BUILD == 'true'
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -192,60 +242,46 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
-      - name: Build Debug APK
-        if: inputs.build_type != 'release'
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Print APK signing certificate fingerprint
-        if: inputs.build_type != 'release'
-        run: |
-          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          BUILD_TOOLS_DIR=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Build Release APK
-        if: inputs.build_type == 'release'
+      - name: Build Production Release APK
+        if: env.IS_DEBUG_BUILD != 'true'
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Sign Release APK (if keystore secrets are configured)
-        if: inputs.build_type == 'release'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Build Debug APK
+        if: env.IS_DEBUG_BUILD == 'true'
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Verify APK signature and write build summary
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "Keystore secrets not configured; keeping unsigned release APK."
-            exit 0
-          fi
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS_DIR=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
-          echo "$KEYSTORE_BASE64" | base64 --decode > release-keystore.jks
-          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          ALIGNED_APK="android/app/build/outputs/apk/release/app-release-aligned.apk"
-          SIGNED_APK="android/app/build/outputs/apk/release/app-release.apk"
-          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
-          "$BUILD_TOOLS_DIR/apksigner" sign \
-            --ks release-keystore.jks \
-            --ks-pass "env:KEYSTORE_PASSWORD" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --key-pass "env:KEY_PASSWORD" \
-            --out "$SIGNED_APK" \
-            "$ALIGNED_APK"
-          rm -f release-keystore.jks "$ALIGNED_APK"
+          if [ "$IS_DEBUG_BUILD" = "true" ]; then
+            TARGET_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          else
+            TARGET_APK="android/app/build/outputs/apk/release/app-release.apk"
+          fi
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$TARGET_APK" | tee /tmp/apk-cert.txt
+          {
+            echo "### Hisab Kitab Android Build"
+            echo "- Version: \`v${ANDROID_VERSION_NAME}\` (versionCode \`${ANDROID_VERSION_CODE}\`)"
+            echo "- Variant: \`$([ "$IS_DEBUG_BUILD" = "true" ] && echo "debug" || echo "release")\`"
+            echo "- Signing source: \`${HISAB_RELEASE_SIGNING_SOURCE:-debug-keystore}\`"
+            echo '```'
+            cat /tmp/apk-cert.txt
+            echo '```'
+            if [ "${HISAB_RELEASE_SIGNING_SOURCE:-}" != "secret" ] && [ "$IS_DEBUG_BUILD" != "true" ]; then
+              echo "> Note: Using cached CI release keystore (\`Linux-hisab-kitab-release-keystore-v1\`). GitHub Actions removes unused caches after 7 days; add \`ANDROID_KEYSTORE_BASE64\` secret for permanent signing across long gaps."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare APK artifact
         run: |
           mkdir -p artifacts
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk artifacts/hisab-kitab-release.apk
-          elif [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/hisab-kitab-release-unsigned.apk
+          if [ "$IS_DEBUG_BUILD" = "true" ]; then
+            cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/hisab-kitab-debug.apk
           else
-            cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/hisab-kitab.apk
+            cp android/app/build/outputs/apk/release/app-release.apk artifacts/hisab-kitab.apk
           fi
 
       - name: Upload APK artifact

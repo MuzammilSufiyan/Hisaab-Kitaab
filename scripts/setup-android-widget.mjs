@@ -59,7 +59,7 @@ if (fs.existsSync(buildGradlePath)) {
     .replace(/versionCode\s+\d+/, `versionCode ${versionCode}`)
     .replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
 
-  if (!gradleContent.includes('HISAB_DEBUG_KEYSTORE')) {
+  if (!gradleContent.includes('HISAB_RELEASE_KEYSTORE')) {
     gradleContent = gradleContent.replace(
       '    buildTypes {',
       `    signingConfigs {
@@ -72,8 +72,26 @@ if (fs.existsSync(buildGradlePath)) {
                 keyPassword System.getenv("HISAB_DEBUG_KEY_PASSWORD") ?: "android"
             }
         }
+        release {
+            def customReleaseKeystore = System.getenv("HISAB_RELEASE_KEYSTORE")
+            if (customReleaseKeystore != null && file(customReleaseKeystore).exists()) {
+                storeFile file(customReleaseKeystore)
+                storePassword System.getenv("HISAB_RELEASE_KEYSTORE_PASSWORD") ?: "hisab-kitab-release-key"
+                keyAlias System.getenv("HISAB_RELEASE_KEY_ALIAS") ?: "hisabkitab"
+                keyPassword System.getenv("HISAB_RELEASE_KEY_PASSWORD") ?: "hisab-kitab-release-key"
+            }
+        }
     }
     buildTypes {`
+    );
+
+    gradleContent = gradleContent.replace(
+      /buildTypes\s*\{\s*release\s*\{/,
+      `buildTypes {
+        release {
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }`
     );
   }
 
@@ -84,6 +102,20 @@ if (fs.existsSync(buildGradlePath)) {
     );
   }
   fs.writeFileSync(buildGradlePath, gradleContent, 'utf8');
+}
+
+const proguardPath = path.join(root, 'android', 'app', 'proguard-rules.pro');
+if (fs.existsSync(proguardPath)) {
+  let proguard = fs.readFileSync(proguardPath, 'utf8');
+  if (!proguard.includes('com.hisabkitab.expensetracker')) {
+    proguard += `
+# Keep Hisab Kitab native plugins, widgets, and QuickLogActivity under R8 release shrinking
+-keepattributes *Annotation*
+-keep class com.hisabkitab.expensetracker.** { *; }
+-keepclassmembers class com.hisabkitab.expensetracker.** { *; }
+`;
+    fs.writeFileSync(proguardPath, proguard, 'utf8');
+  }
 }
 
 // 5. Patch AndroidManifest.xml with USE_BIOMETRIC, QuickLogActivity, and widget receivers

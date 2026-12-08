@@ -16,6 +16,9 @@ import { shiftDate, toLocalDateString } from './format';
 import { exportTextFile } from './widgetBridge';
 
 const STORAGE_KEY = 'tally_expense_tracker_v1';
+const BACKUP_STORAGE_KEY = 'tally_expense_tracker_backup_v1';
+const PRE_MIGRATION_STORAGE_KEY = 'tally_expense_tracker_pre_migration_v1';
+const CORRUPT_STORAGE_KEY = 'tally_expense_tracker_corrupt_raw_v1';
 const CURRENT_SCHEMA_VERSION = 3;
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -599,39 +602,75 @@ function normalizeAppState(parsed: unknown): AppState | null {
   };
 }
 
+function tryRestoreFromBackupKey(): AppState | null {
+  try {
+    const backupRaw = localStorage.getItem(BACKUP_STORAGE_KEY);
+    if (!backupRaw) return null;
+    return normalizeAppState(JSON.parse(backupRaw));
+  } catch {
+    return null;
+  }
+}
+
 export function loadAppState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
+      const restored = tryRestoreFromBackupKey();
+      if (restored) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+        return restored;
+      }
       const seed = createSeedState();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+      localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(seed));
       return seed;
     }
+
     const parsed = JSON.parse(raw) as Partial<AppState> | null;
     const migrated = normalizeAppState(parsed);
     if (!migrated) {
+      localStorage.setItem(CORRUPT_STORAGE_KEY, raw);
+      const restored = tryRestoreFromBackupKey();
+      if (restored) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+        return restored;
+      }
       return createSeedState();
     }
 
     if (parsed?.schemaVersion !== CURRENT_SCHEMA_VERSION) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      try {
+        localStorage.setItem(PRE_MIGRATION_STORAGE_KEY, raw);
+      } catch {
+        // Ignore quota error for pre-migration safety copy
+      }
+      const serialized = JSON.stringify(migrated);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
     }
 
     return migrated;
   } catch {
-    return createSeedState();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) localStorage.setItem(CORRUPT_STORAGE_KEY, raw);
+    } catch {
+      // Ignore storage error
+    }
+    const restored = tryRestoreFromBackupKey();
+    return restored || createSeedState();
   }
 }
 
 export function saveAppState(state: AppState): void {
   try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        ...state,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-      })
-    );
+    const serialized = JSON.stringify({
+      ...state,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    });
+    localStorage.setItem(STORAGE_KEY, serialized);
+    localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
   } catch {
     // Ignore storage quota errors cleanly
   }
@@ -669,7 +708,7 @@ export async function exportFullBackup(state: AppState): Promise<void> {
   );
 }
 
-export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string): void {
+export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string): Promise<void> {
   const header = ['Date', 'Time', 'Title', 'Category', 'Method', `Amount (${currencySymbol})`];
   const rows = [...expenses]
     .sort((a, b) => (a.date === b.date ? b.time.localeCompare(a.time) : b.date.localeCompare(a.date)))
@@ -683,7 +722,7 @@ export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string)
     ]);
 
   const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
-  void exportTextFile(
+  return exportTextFile(
     `hisab-kitab-expenses-${toLocalDateString()}.csv`,
     csvContent,
     'text/csv'
