@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, X, Check } from 'lucide-react';
+import { ArrowLeft, ArrowRight, X, Check, Plus } from 'lucide-react';
 import { ActiveTab } from '../types/finance';
 
 const TOUR_STORAGE_KEY = 'hisab_kitab_tour_completed_v1';
@@ -26,6 +26,7 @@ export interface WalkMeStep {
   tab: ActiveTab;
   title: string;
   description: string;
+  preview?: 'widget-1x1';
 }
 
 export const WALKME_STEPS: WalkMeStep[] = [
@@ -51,7 +52,16 @@ export const WALKME_STEPS: WalkMeStep[] = [
     tab: 'daily',
     title: 'Log expenses in seconds',
     description:
-      'Tap Add anytime to enter an amount, category, payment method, and note. You can also log from the Android home widget without opening the app.',
+      'Tap Add anytime inside the app to enter an amount, category, payment method, and note.',
+  },
+  {
+    id: 'widget-1x1',
+    target: 'widget-1x1-none',
+    tab: 'daily',
+    title: '1×1 Quick Log home widget',
+    description:
+      'Same size as a normal app icon. Place it on your Android home screen to log spending in one tap without opening the full app.',
+    preview: 'widget-1x1',
   },
   {
     id: 'report-trend',
@@ -328,6 +338,31 @@ export function WalkMeTour({
         <p className="mt-1.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
           {currentStep.description}
         </p>
+
+        {currentStep.preview === 'widget-1x1' && (
+          <div className="mt-3 rounded-xl border border-slate-200/90 bg-slate-50 p-3 flex items-center gap-3.5">
+            <div className="shrink-0 flex flex-col items-center">
+              <div
+                aria-hidden="true"
+                className="w-12 h-12 rounded-2xl bg-[#0C3B2E] border border-[#195947] shadow-sm flex items-center justify-center text-white"
+              >
+                <Plus className="w-6 h-6 stroke-[2.5]" />
+              </div>
+              <span className="mt-1 text-[10px] font-medium text-slate-600">Quick Log</span>
+            </div>
+            <ul className="space-y-1 text-[11px] text-slate-600 leading-snug">
+              <li>
+                <span className="font-semibold text-slate-800">1. Add once:</span> Long-press home screen → Widgets → Quick Log (1×1).
+              </li>
+              <li>
+                <span className="font-semibold text-slate-800">2. One-tap entry:</span> Pops open a fast amount & note box right on your home screen.
+              </li>
+              <li>
+                <span className="font-semibold text-slate-800">3. Auto-sync:</span> Entries appear in your Daily log and refresh your totals automatically.
+              </li>
+            </ul>
+          </div>
+        )}
 
         {/* Controls */}
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
