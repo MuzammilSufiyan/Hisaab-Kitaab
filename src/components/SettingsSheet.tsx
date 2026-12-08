@@ -7,6 +7,7 @@ import {
   Lock,
   Fingerprint,
   ShieldCheck,
+  Compass,
 } from 'lucide-react';
 import { AppSettings } from '../types/finance';
 import {
@@ -25,6 +26,7 @@ interface SettingsSheetProps {
   onSave: (next: AppSettings) => void;
   onUpdateLockConfig: (next: AppLockConfig) => void;
   onLockNow: () => void;
+  onStartTour: () => void;
   onResetSample: () => void;
   onClearAll: () => void;
 }
@@ -46,6 +48,7 @@ export function SettingsSheet({
   onSave,
   onUpdateLockConfig,
   onLockNow,
+  onStartTour,
   onResetSample,
   onClearAll,
 }: SettingsSheetProps) {
@@ -53,6 +56,8 @@ export function SettingsSheet({
   const [dailyBudgetStr, setDailyBudgetStr] = useState(String(settings.dailyBudget));
   const [monthlyBudgetStr, setMonthlyBudgetStr] = useState(String(settings.monthlyBudget));
   const [confirmAction, setConfirmAction] = useState<'none' | 'reset' | 'clear'>('none');
+  const [clearPin, setClearPin] = useState('');
+  const [clearPinError, setClearPinError] = useState('');
 
   // App Lock inline flows
   const [lockMode, setLockMode] = useState<'idle' | 'setup' | 'change' | 'disable'>('idle');
@@ -68,6 +73,8 @@ export function SettingsSheet({
     setDailyBudgetStr(String(settings.dailyBudget));
     setMonthlyBudgetStr(String(settings.monthlyBudget));
     setConfirmAction('none');
+    setClearPin('');
+    setClearPinError('');
     setLockMode('idle');
     setCurrentPin('');
     setNewPin('');
@@ -144,6 +151,25 @@ export function SettingsSheet({
       timeout: 'immediate',
     });
     resetLockForm();
+  };
+
+  const handleConfirmClearAll = async () => {
+    setClearPinError('');
+    if (!lockConfig.enabled || !lockConfig.pinHash) {
+      setClearPinError('Set up a 4-digit App Lock PIN first to clear data.');
+      return;
+    }
+    if (!/^\d{4}$/.test(clearPin)) {
+      setClearPinError('Enter your 4-digit PIN.');
+      return;
+    }
+    const ok = await verifyPin(clearPin, lockConfig.pinHash);
+    if (!ok) {
+      setClearPinError('Incorrect PIN. Data was not deleted.');
+      return;
+    }
+    onClearAll();
+    onClose();
   };
 
   return (
@@ -480,6 +506,21 @@ export function SettingsSheet({
             )}
           </div>
 
+          {/* App Guide / WalkMe */}
+          <div className="pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onStartTour();
+              }}
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center justify-center gap-2 transition-colors"
+            >
+              <Compass className="w-4 h-4 text-teal-700" />
+              <span>Start guided walkthrough</span>
+            </button>
+          </div>
+
           {/* Data management */}
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <span className="block text-xs font-medium text-slate-500">Data management</span>
@@ -496,19 +537,21 @@ export function SettingsSheet({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConfirmAction('clear')}
+                  onClick={() => {
+                    setClearPin('');
+                    setClearPinError('');
+                    setConfirmAction('clear');
+                  }}
                   className="min-h-[44px] px-3 rounded-xl border border-rose-200 bg-rose-50/60 text-xs font-medium text-rose-700 hover:bg-rose-100 flex items-center justify-center gap-1.5"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Clear all data</span>
                 </button>
               </div>
-            ) : (
+            ) : confirmAction === 'reset' ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                 <p className="text-xs text-slate-700">
-                  {confirmAction === 'reset'
-                    ? 'Replace current data with sample expenses and saving sessions?'
-                    : 'Delete all expenses and saving sessions on this device?'}
+                  Replace current data with sample expenses, saving sessions, and loan records?
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -521,19 +564,93 @@ export function SettingsSheet({
                   <button
                     type="button"
                     onClick={() => {
-                      if (confirmAction === 'reset') onResetSample();
-                      else onClearAll();
+                      onResetSample();
                       onClose();
                     }}
-                    className={`flex-1 min-h-[40px] rounded-lg text-xs font-semibold text-white ${
-                      confirmAction === 'clear'
-                        ? 'bg-rose-700 hover:bg-rose-800'
-                        : 'bg-slate-900 hover:bg-slate-800'
-                    }`}
+                    className="flex-1 min-h-[40px] rounded-lg text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800"
                   >
-                    {confirmAction === 'reset' ? 'Confirm restore' : 'Confirm clear'}
+                    Confirm restore
                   </button>
                 </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2.5">
+                {lockConfig.enabled && lockConfig.pinHash ? (
+                  <>
+                    <p className="text-xs text-slate-800 font-medium">
+                      Enter your 4-digit PIN to delete all expenses, saving sessions, and borrowed/lent records.
+                    </p>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      placeholder="4-digit PIN"
+                      aria-label="Enter 4-digit PIN to confirm clearing all data"
+                      value={clearPin}
+                      onChange={(e) => {
+                        setClearPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                        setClearPinError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleConfirmClearAll();
+                        }
+                      }}
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono tracking-widest text-slate-900 focus:border-rose-700 focus:outline-none"
+                    />
+                    {clearPinError && (
+                      <p className="text-xs font-medium text-rose-700" role="alert">
+                        {clearPinError}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmAction('none');
+                          setClearPin('');
+                          setClearPinError('');
+                        }}
+                        className="flex-1 min-h-[40px] rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmClearAll()}
+                        className="flex-1 min-h-[40px] rounded-lg text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800"
+                      >
+                        Confirm clear
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-slate-800">
+                      Set up a 4-digit App Lock PIN first to confirm clearing all data on this device.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction('none')}
+                        className="flex-1 min-h-[40px] rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmAction('none');
+                          setLockMode('setup');
+                        }}
+                        className="flex-1 min-h-[40px] rounded-lg text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800"
+                      >
+                        Set up PIN
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </div>

@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Plus, Search, Calendar, ChevronRight, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  Calendar,
+  ChevronRight,
+  AlertCircle,
+  CheckCircle2,
+  Compass,
+  X,
+} from 'lucide-react';
 import { AppSettings, Expense, ExpenseCategory } from '../types/finance';
 import {
   CATEGORIES,
@@ -18,6 +27,9 @@ interface DailyViewProps {
   expenses: Expense[];
   settings: AppSettings;
   selectedDate: string;
+  showTourPrompt?: boolean;
+  onStartTour?: () => void;
+  onDismissTourPrompt?: () => void;
   onSelectDate: (date: string) => void;
   onOpenAdd: () => void;
   onEditExpense: (expense: Expense) => void;
@@ -27,6 +39,9 @@ export function DailyView({
   expenses,
   settings,
   selectedDate,
+  showTourPrompt = false,
+  onStartTour,
+  onDismissTourPrompt,
   onSelectDate,
   onOpenAdd,
   onEditExpense,
@@ -96,11 +111,42 @@ export function DailyView({
 
   return (
     <div className="space-y-3.5 md:space-y-5 w-full max-w-full">
+      {showTourPrompt && onStartTour && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Compass className="w-4 h-4 text-teal-700 shrink-0" />
+            <p className="text-xs text-slate-700 truncate">
+              New here? Take a quick guided walkthrough.
+            </p>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onStartTour}
+              className="min-h-[38px] px-3 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 whitespace-nowrap transition-colors"
+            >
+              Start tour
+            </button>
+            {onDismissTourPrompt && (
+              <button
+                type="button"
+                onClick={onDismissTourPrompt}
+                aria-label="Dismiss tour prompt"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Top Grid: Summary + Date Scroller */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* Daily Spend Card (includes compact Month-to-Date strip on mobile) */}
         <section
           aria-label="Daily budget summary"
+          data-tour="daily-summary"
           className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between"
         >
           <div className="flex items-center justify-between gap-3">
@@ -205,7 +251,11 @@ export function DailyView({
       </div>
 
       {/* Horizontal Date Scroller + Calendar Jump */}
-      <section aria-label="Select day" className="bg-white rounded-2xl border border-slate-200/80 p-2 sm:p-3">
+      <section
+        aria-label="Select day"
+        data-tour="date-ribbon"
+        className="bg-white rounded-2xl border border-slate-200/80 p-2 sm:p-3"
+      >
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <div className="min-w-0 flex-1 grid grid-cols-7 gap-0.5 sm:gap-2">
             {dateRibbon.map((d) => {

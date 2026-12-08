@@ -45,6 +45,29 @@ export interface SavingSession {
   entries: SavingEntry[];
 }
 
+export type LoanDirection = 'lent' | 'borrowed';
+
+export interface LoanRepayment {
+  id: string;
+  amount: number;
+  note: string;
+  date: string; // YYYY-MM-DD
+  createdAt: number;
+}
+
+export interface LoanRecord {
+  id: string;
+  person: string;
+  direction: LoanDirection;
+  amount: number;
+  note: string;
+  date: string; // YYYY-MM-DD
+  dueDate: string | null; // YYYY-MM-DD or null
+  method: PaymentMethod;
+  repayments: LoanRepayment[];
+  createdAt: number;
+}
+
 export interface AppSettings {
   currencySymbol: string;
   dailyBudget: number;
@@ -55,8 +78,9 @@ export interface AppState {
   schemaVersion?: number;
   expenses: Expense[];
   savingSessions: SavingSession[];
+  loans: LoanRecord[];
   settings: AppSettings;
 }
 
-export type ActiveTab = 'daily' | 'report' | 'savings';
+export type ActiveTab = 'daily' | 'report' | 'savings' | 'loans';
 export type ReportPeriod = 'week' | 'month' | 'thirty' | 'all';

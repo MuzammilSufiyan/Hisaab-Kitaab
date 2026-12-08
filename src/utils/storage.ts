@@ -3,6 +3,9 @@ import {
   AppState,
   Expense,
   ExpenseCategory,
+  LoanDirection,
+  LoanRecord,
+  LoanRepayment,
   PaymentMethod,
   SavingEntry,
   SavingSession,
@@ -12,7 +15,7 @@ import {
 import { shiftDate, toLocalDateString } from './format';
 
 const STORAGE_KEY = 'tally_expense_tracker_v1';
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 const DEFAULT_SETTINGS: AppSettings = {
   currencySymbol: '$',
@@ -35,6 +38,7 @@ const VALID_CATEGORIES = new Set<ExpenseCategory>([
 const VALID_METHODS = new Set<PaymentMethod>(['Card', 'Cash', 'Transfer']);
 const VALID_SESSION_STATUSES = new Set<SavingSessionStatus>(['active', 'completed', 'paused']);
 const VALID_SESSION_KINDS = new Set<SavingSessionKind>(['challenge', 'goal', 'sprint']);
+const VALID_LOAN_DIRECTIONS = new Set<LoanDirection>(['lent', 'borrowed']);
 
 export function createSeedState(): AppState {
   const today = toLocalDateString();
@@ -311,10 +315,66 @@ export function createSeedState(): AppState {
     },
   ];
 
+  const loans: LoanRecord[] = [
+    {
+      id: 'loan-1',
+      person: 'Aarav Mehta',
+      direction: 'lent',
+      amount: 120,
+      note: 'Dinner split & concert tickets',
+      date: shiftDate(today, -6),
+      dueDate: shiftDate(today, 8),
+      method: 'Transfer',
+      repayments: [
+        {
+          id: 'lr-1',
+          amount: 45,
+          note: 'First transfer',
+          date: shiftDate(today, -2),
+          createdAt: now - 86400 * 1000 * 2,
+        },
+      ],
+      createdAt: now - 86400 * 1000 * 6,
+    },
+    {
+      id: 'loan-2',
+      person: 'Sara Khan',
+      direction: 'borrowed',
+      amount: 60,
+      note: 'Cash for cab & pharmacy',
+      date: shiftDate(today, -3),
+      dueDate: shiftDate(today, 4),
+      method: 'Cash',
+      repayments: [],
+      createdAt: now - 86400 * 1000 * 3,
+    },
+    {
+      id: 'loan-3',
+      person: 'Rohan Patel',
+      direction: 'lent',
+      amount: 85,
+      note: 'Train booking share',
+      date: shiftDate(today, -14),
+      dueDate: shiftDate(today, -5),
+      method: 'Card',
+      repayments: [
+        {
+          id: 'lr-2',
+          amount: 85,
+          note: 'Settled in full',
+          date: shiftDate(today, -5),
+          createdAt: now - 86400 * 1000 * 5,
+        },
+      ],
+      createdAt: now - 86400 * 1000 * 14,
+    },
+  ];
+
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     expenses,
     savingSessions,
+    loans,
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -410,6 +470,82 @@ function normalizeSavingSession(raw: unknown, fallbackIndex: number): SavingSess
   };
 }
 
+function normalizeLoanRepayment(raw: unknown, fallbackIndex: number): LoanRepayment | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<LoanRepayment>;
+  const amount = Number(item.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+
+  return {
+    id:
+      typeof item.id === 'string' && item.id
+        ? item.id
+        : `lr-migrated-${Date.now()}-${fallbackIndex}`,
+    amount,
+    note: typeof item.note === 'string' ? item.note : '',
+    date:
+      typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+        ? item.date
+        : toLocalDateString(),
+    createdAt:
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : Date.now(),
+  };
+}
+
+function normalizeLoanRecord(raw: unknown, fallbackIndex: number): LoanRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<LoanRecord>;
+  const amount = Number(item.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+
+  const direction: LoanDirection =
+    typeof item.direction === 'string' &&
+    VALID_LOAN_DIRECTIONS.has(item.direction as LoanDirection)
+      ? (item.direction as LoanDirection)
+      : 'lent';
+
+  const method: PaymentMethod =
+    typeof item.method === 'string' && VALID_METHODS.has(item.method as PaymentMethod)
+      ? (item.method as PaymentMethod)
+      : 'Transfer';
+
+  const repayments = Array.isArray(item.repayments)
+    ? item.repayments
+        .map((r, idx) => normalizeLoanRepayment(r, idx))
+        .filter((r): r is LoanRepayment => r !== null)
+    : [];
+
+  return {
+    id:
+      typeof item.id === 'string' && item.id
+        ? item.id
+        : `loan-migrated-${Date.now()}-${fallbackIndex}`,
+    person:
+      typeof item.person === 'string' && item.person.trim()
+        ? item.person.trim()
+        : 'Contact',
+    direction,
+    amount,
+    note: typeof item.note === 'string' ? item.note : '',
+    date:
+      typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+        ? item.date
+        : toLocalDateString(),
+    dueDate:
+      typeof item.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)
+        ? item.dueDate
+        : null,
+    method,
+    repayments,
+    createdAt:
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : Date.now(),
+  };
+}
+
 function normalizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
   const s = raw as Partial<AppSettings>;
@@ -454,11 +590,18 @@ export function loadAppState(): AppState {
           .filter((item): item is SavingSession => item !== null)
       : [];
 
+    const loans = Array.isArray(parsed.loans)
+      ? parsed.loans
+          .map((item, idx) => normalizeLoanRecord(item, idx))
+          .filter((item): item is LoanRecord => item !== null)
+      : [];
+
     const settings = normalizeSettings(parsed.settings);
     const migrated: AppState = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       expenses,
       savingSessions,
+      loans,
       settings,
     };
 

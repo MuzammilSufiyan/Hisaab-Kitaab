@@ -167,3 +167,12 @@ export function daysBetween(startStr: string, endStr: string): number {
 export function getSessionTotal(entries: { amount: number }[]): number {
   return entries.reduce((sum, entry) => sum + entry.amount, 0);
 }
+
+export function getLoanPaidAmount(repayments: { amount: number }[]): number {
+  return repayments.reduce((sum, r) => sum + Math.max(0, r.amount), 0);
+}
+
+export function getLoanRemaining(loan: { amount: number; repayments: { amount: number }[] }): number {
+  const paid = getLoanPaidAmount(loan.repayments);
+  return Math.max(0, Math.round((loan.amount - paid) * 100) / 100);
+}

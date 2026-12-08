@@ -274,7 +274,11 @@ export function ReportView({
       </div>
 
       {/* Daily Trend Bar Chart */}
-      <section aria-label="Daily spending trend" className="bg-white rounded-2xl border border-slate-200/80 p-5">
+      <section
+        aria-label="Daily spending trend"
+        data-tour="report-trend"
+        className="bg-white rounded-2xl border border-slate-200/80 p-5"
+      >
         <div className="flex flex-wrap items-start justify-between gap-2 mb-5">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Daily spending trend</h3>

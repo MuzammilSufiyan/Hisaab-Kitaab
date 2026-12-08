@@ -90,6 +90,7 @@ export function SavingsView({
       {/* Savings Overview Hero Card */}
       <section
         aria-label="Saving sessions summary"
+        data-tour="savings-hero"
         className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
         <div className="min-w-0">

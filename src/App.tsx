@@ -6,17 +6,22 @@ import {
   Plus,
   SlidersHorizontal,
   BookOpenText,
+  HelpCircle,
+  HandCoins,
 } from 'lucide-react';
 import {
   ActiveTab,
   AppSettings,
   AppState,
   Expense,
+  LoanDirection,
+  LoanRecord,
+  PaymentMethod,
   SavingSession,
   SavingSessionKind,
   SavingSessionStatus,
 } from './types/finance';
-import { getSessionTotal, toLocalDateString } from './utils/format';
+import { getLoanRemaining, getSessionTotal, toLocalDateString } from './utils/format';
 import { createSeedState, loadAppState, saveAppState } from './utils/storage';
 import { consumeWidgetExpenses, syncWidgetSummary } from './utils/widgetBridge';
 import {
@@ -29,15 +34,23 @@ import {
 import { DailyView } from './components/DailyView';
 import { ReportView } from './components/ReportView';
 import { SavingsView } from './components/SavingsView';
+import { LoansView } from './components/LoansView';
 import { ExpenseSheet } from './components/ExpenseSheet';
 import { NewSessionSheet, SessionEntrySheet } from './components/SavingSessionSheet';
+import { LoanSheet, LoanRepaymentSheet } from './components/LoanSheet';
 import { SettingsSheet } from './components/SettingsSheet';
 import { LockScreen } from './components/LockScreen';
+import {
+  WalkMeTour,
+  hasCompletedTour,
+  markTourCompleted,
+} from './components/WalkMeTour';
 
 const NAV_ITEMS: { id: ActiveTab; label: string; desktopLabel: string }[] = [
   { id: 'daily', label: 'Daily', desktopLabel: 'Daily' },
   { id: 'report', label: 'Report', desktopLabel: 'Overall Report' },
   { id: 'savings', label: 'Savings', desktopLabel: 'Saving Sessions' },
+  { id: 'loans', label: 'Gratuitous loan', desktopLabel: 'Gratuitous loan' },
 ];
 
 export default function App() {
@@ -55,6 +68,11 @@ export default function App() {
     mode: 'deposit' | 'withdraw';
   }>({ session: null, mode: 'deposit' });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [loanSheetOpen, setLoanSheetOpen] = useState(false);
+  const [editingLoan, setEditingLoan] = useState<LoanRecord | null>(null);
+  const [repaymentLoanId, setRepaymentLoanId] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [showTourPrompt, setShowTourPrompt] = useState<boolean>(() => !hasCompletedTour());
   const [lockConfig, setLockConfig] = useState<AppLockConfig>(() => loadAppLockConfig());
   const [isLocked, setIsLocked] = useState<boolean>(() => loadAppLockConfig().enabled);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
@@ -305,6 +323,114 @@ export default function App() {
       ...prev,
       expenses: [],
       savingSessions: [],
+      loans: [],
+    }));
+  };
+
+  const handleSaveLoan = (
+    data: {
+      person: string;
+      direction: LoanDirection;
+      amount: number;
+      note: string;
+      date: string;
+      dueDate: string | null;
+      method: PaymentMethod;
+    },
+    existingId?: string
+  ) => {
+    setState((prev) => {
+      if (existingId) {
+        return {
+          ...prev,
+          loans: prev.loans.map((loan) =>
+            loan.id === existingId ? { ...loan, ...data } : loan
+          ),
+        };
+      }
+      const nextLoan: LoanRecord = {
+        ...data,
+        id: `loan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        repayments: [],
+        createdAt: Date.now(),
+      };
+      return {
+        ...prev,
+        loans: [nextLoan, ...prev.loans],
+      };
+    });
+  };
+
+  const handleDeleteLoan = (loanId: string) => {
+    setState((prev) => ({
+      ...prev,
+      loans: prev.loans.filter((loan) => loan.id !== loanId),
+    }));
+  };
+
+  const handleAddRepayment = (
+    loanId: string,
+    amount: number,
+    note: string,
+    date: string
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      loans: prev.loans.map((loan) => {
+        if (loan.id !== loanId) return loan;
+        return {
+          ...loan,
+          repayments: [
+            {
+              id: `lr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              amount,
+              note,
+              date,
+              createdAt: Date.now(),
+            },
+            ...loan.repayments,
+          ],
+        };
+      }),
+    }));
+  };
+
+  const handleSettleFullLoan = (loanId: string) => {
+    const today = toLocalDateString();
+    setState((prev) => ({
+      ...prev,
+      loans: prev.loans.map((loan) => {
+        if (loan.id !== loanId) return loan;
+        const remaining = getLoanRemaining(loan);
+        if (remaining <= 0) return loan;
+        return {
+          ...loan,
+          repayments: [
+            {
+              id: `lr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              amount: remaining,
+              note: 'Settled in full',
+              date: today,
+              createdAt: Date.now(),
+            },
+            ...loan.repayments,
+          ],
+        };
+      }),
+    }));
+  };
+
+  const handleDeleteRepayment = (loanId: string, repaymentId: string) => {
+    setState((prev) => ({
+      ...prev,
+      loans: prev.loans.map((loan) =>
+        loan.id === loanId
+          ? {
+              ...loan,
+              repayments: loan.repayments.filter((rep) => rep.id !== repaymentId),
+            }
+          : loan
+      ),
     }));
   };
 
@@ -313,24 +439,52 @@ export default function App() {
     setExpenseSheetOpen(true);
   };
 
+  const openNewLoan = () => {
+    setEditingLoan(null);
+    setLoanSheetOpen(true);
+  };
+
+  const openEditLoan = (loan: LoanRecord) => {
+    setEditingLoan(loan);
+    setLoanSheetOpen(true);
+  };
+
+  const handleStartTour = () => {
+    setActiveTab('daily');
+    setShowTourPrompt(false);
+    setTourOpen(true);
+  };
+
+  const handleDismissTourPrompt = () => {
+    markTourCompleted();
+    setShowTourPrompt(false);
+  };
+
   const openEditExpense = (expense: Expense) => {
     setEditingExpense(expense);
     setExpenseSheetOpen(true);
   };
+
+  const repaymentLoan =
+    repaymentLoanId ? state.loans.find((l) => l.id === repaymentLoanId) || null : null;
 
   const sectionTitle =
     activeTab === 'daily'
       ? 'Daily Expenses'
       : activeTab === 'report'
       ? 'Overall Report'
-      : 'Saving Sessions';
+      : activeTab === 'savings'
+      ? 'Saving Sessions'
+      : 'Gratuitous loan';
 
   const sectionSubtitle =
     activeTab === 'daily'
       ? 'Track daily spending against your personal pace'
       : activeTab === 'report'
       ? 'Category distribution, daily trends, and saving balance'
-      : 'Focused sprints, challenges, and goal jars';
+      : activeTab === 'savings'
+      ? 'Focused sprints, challenges, and goal jars'
+      : 'Interest-free records of money lent to or borrowed from others';
 
   return (
     <div className="h-dvh overflow-hidden md:h-auto md:min-h-dvh md:overflow-visible flex flex-col w-full max-w-full bg-[#F6F7F9] text-slate-900">
@@ -384,9 +538,20 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              onClick={handleStartTour}
+              aria-label="App walkthrough"
+              title="App walkthrough"
+              className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center justify-center transition-colors shrink-0"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              data-tour="add-expense"
               onClick={openAddExpense}
               className="hidden md:inline-flex min-h-[40px] px-4 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.98] transition-all items-center gap-1.5 whitespace-nowrap shrink-0"
             >
@@ -396,6 +561,7 @@ export default function App() {
 
             <button
               type="button"
+              data-tour="settings-trigger"
               onClick={() => setSettingsOpen(true)}
               aria-label="Budgets and preferences"
               className="md:hidden min-h-[44px] px-2.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
@@ -425,6 +591,7 @@ export default function App() {
 
           <button
             type="button"
+            data-tour="settings-trigger"
             onClick={() => setSettingsOpen(true)}
             className="hidden md:inline-flex min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
           >
@@ -438,6 +605,9 @@ export default function App() {
             expenses={state.expenses}
             settings={state.settings}
             selectedDate={selectedDate}
+            showTourPrompt={showTourPrompt && !isLocked}
+            onStartTour={handleStartTour}
+            onDismissTourPrompt={handleDismissTourPrompt}
             onSelectDate={setSelectedDate}
             onOpenAdd={openAddExpense}
             onEditExpense={openEditExpense}
@@ -467,6 +637,19 @@ export default function App() {
             onDeleteEntry={handleDeleteSessionEntry}
           />
         )}
+
+        {activeTab === 'loans' && (
+          <LoansView
+            loans={state.loans}
+            settings={state.settings}
+            onOpenNewLoan={openNewLoan}
+            onEditLoan={openEditLoan}
+            onOpenRepayment={(loan) => setRepaymentLoanId(loan.id)}
+            onSettleFull={handleSettleFullLoan}
+            onDeleteLoan={handleDeleteLoan}
+            onDeleteRepayment={handleDeleteRepayment}
+          />
+        )}
       </main>
 
       {/* Mobile Bottom Navigation Bar (flex-anchored inside viewport, zero horizontal overflow) */}
@@ -474,7 +657,7 @@ export default function App() {
         aria-label="Mobile navigation"
         className="md:hidden shrink-0 w-full max-w-full z-40 bg-white border-t border-slate-200/90 pb-safe"
       >
-        <div className="grid grid-cols-4 items-center h-[60px] px-2 gap-1 w-full">
+        <div className="grid grid-cols-[minmax(0,0.82fr)_minmax(0,0.88fr)_minmax(0,0.92fr)_minmax(0,1.5fr)_minmax(0,0.88fr)] items-center h-[60px] px-1.5 gap-0.5 w-full">
           <button
             type="button"
             onClick={() => setActiveTab('daily')}
@@ -483,7 +666,7 @@ export default function App() {
             }`}
           >
             <CalendarDays className="w-5 h-5 shrink-0" />
-            <span className="text-[11px] font-medium tracking-tight mt-0.5 truncate max-w-full">
+            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
               Daily
             </span>
           </button>
@@ -496,7 +679,7 @@ export default function App() {
             }`}
           >
             <BarChart3 className="w-5 h-5 shrink-0" />
-            <span className="text-[11px] font-medium tracking-tight mt-0.5 truncate max-w-full">
+            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
               Report
             </span>
           </button>
@@ -509,24 +692,48 @@ export default function App() {
             }`}
           >
             <Vault className="w-5 h-5 shrink-0" />
-            <span className="text-[11px] font-medium tracking-tight mt-0.5 truncate max-w-full">
+            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
               Savings
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('loans')}
+            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl px-0.5 transition-colors ${
+              activeTab === 'loans' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <HandCoins className="w-5 h-5 shrink-0" />
+            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
+              Gratuitous loan
             </span>
           </button>
 
           <div className="min-w-0 flex items-center justify-center pl-0.5">
             <button
               type="button"
+              data-tour="add-expense"
               onClick={
                 activeTab === 'savings'
                   ? () => setNewSessionOpen(true)
+                  : activeTab === 'loans'
+                  ? openNewLoan
                   : openAddExpense
               }
-              aria-label={activeTab === 'savings' ? 'New saving session' : 'Add daily expense'}
-              className="w-full min-h-[42px] px-2 rounded-xl bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1 active:scale-[0.97] transition-transform shadow-sm shadow-teal-900/15 whitespace-nowrap overflow-hidden"
+              aria-label={
+                activeTab === 'savings'
+                  ? 'New saving session'
+                  : activeTab === 'loans'
+                  ? 'Record lend or borrow'
+                  : 'Add daily expense'
+              }
+              className="w-full min-h-[42px] px-1.5 rounded-xl bg-teal-700 text-white text-[11px] font-semibold flex items-center justify-center gap-0.5 active:scale-[0.97] transition-transform shadow-sm shadow-teal-900/15 whitespace-nowrap overflow-hidden"
             >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span className="truncate">{activeTab === 'savings' ? 'Session' : 'Add'}</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {activeTab === 'savings' ? 'Goal' : 'Add'}
+              </span>
             </button>
           </div>
         </div>
@@ -558,6 +765,22 @@ export default function App() {
         onSubmit={handleAddSessionEntry}
       />
 
+      <LoanSheet
+        open={loanSheetOpen}
+        editingLoan={editingLoan}
+        currencySymbol={state.settings.currencySymbol}
+        onClose={() => setLoanSheetOpen(false)}
+        onSave={handleSaveLoan}
+        onDelete={handleDeleteLoan}
+      />
+
+      <LoanRepaymentSheet
+        loan={repaymentLoan}
+        currencySymbol={state.settings.currencySymbol}
+        onClose={() => setRepaymentLoanId(null)}
+        onSubmit={handleAddRepayment}
+      />
+
       <SettingsSheet
         open={settingsOpen}
         settings={state.settings}
@@ -572,9 +795,23 @@ export default function App() {
         onLockNow={() => {
           if (lockConfig.enabled) setIsLocked(true);
         }}
+        onStartTour={handleStartTour}
         onResetSample={handleResetSample}
         onClearAll={handleClearAll}
       />
+
+      {!isLocked && (
+        <WalkMeTour
+          open={tourOpen}
+          activeTab={activeTab}
+          onSwitchTab={setActiveTab}
+          onClose={() => {
+            markTourCompleted();
+            setShowTourPrompt(false);
+            setTourOpen(false);
+          }}
+        />
+      )}
 
       {isLocked && lockConfig.enabled && (
         <LockScreen
