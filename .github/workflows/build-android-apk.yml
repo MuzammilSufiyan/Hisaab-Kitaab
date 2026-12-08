@@ -177,6 +177,7 @@ jobs:
               -validity 10000 \
               -dname "CN=Hisab Kitab Debug,O=HisabKitab,C=US"
           fi
+          echo "HISAB_DEBUG_KEYSTORE=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -184,9 +185,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'package.json') }}
+          key: ${{ runner.os }}-gradle-deps-${{ hashFiles('package.json', 'bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-
+            ${{ runner.os }}-gradle-deps-
 
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
@@ -195,6 +196,13 @@ jobs:
         if: inputs.build_type != 'release'
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Print APK signing certificate fingerprint
+        if: inputs.build_type != 'release'
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Build Release APK
         if: inputs.build_type == 'release'

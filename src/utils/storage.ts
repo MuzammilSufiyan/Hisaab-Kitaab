@@ -13,6 +13,7 @@ import {
   SavingSessionStatus,
 } from '../types/finance';
 import { shiftDate, toLocalDateString } from './format';
+import { exportTextFile } from './widgetBridge';
 
 const STORAGE_KEY = 'tally_expense_tracker_v1';
 const CURRENT_SCHEMA_VERSION = 3;
@@ -565,6 +566,39 @@ function normalizeSettings(raw: unknown): AppSettings {
   };
 }
 
+function normalizeAppState(parsed: unknown): AppState | null {
+  if (!parsed || typeof parsed !== 'object') {
+    return null;
+  }
+  const obj = parsed as Partial<AppState>;
+  const expenses = Array.isArray(obj.expenses)
+    ? obj.expenses
+        .map((item, idx) => normalizeExpense(item, idx))
+        .filter((item): item is Expense => item !== null)
+    : [];
+
+  const savingSessions = Array.isArray(obj.savingSessions)
+    ? obj.savingSessions
+        .map((item, idx) => normalizeSavingSession(item, idx))
+        .filter((item): item is SavingSession => item !== null)
+    : [];
+
+  const loans = Array.isArray(obj.loans)
+    ? obj.loans
+        .map((item, idx) => normalizeLoanRecord(item, idx))
+        .filter((item): item is LoanRecord => item !== null)
+    : [];
+
+  const settings = normalizeSettings(obj.settings);
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    expenses,
+    savingSessions,
+    loans,
+    settings,
+  };
+}
+
 export function loadAppState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -574,38 +608,12 @@ export function loadAppState(): AppState {
       return seed;
     }
     const parsed = JSON.parse(raw) as Partial<AppState> | null;
-    if (!parsed || typeof parsed !== 'object') {
+    const migrated = normalizeAppState(parsed);
+    if (!migrated) {
       return createSeedState();
     }
 
-    const expenses = Array.isArray(parsed.expenses)
-      ? parsed.expenses
-          .map((item, idx) => normalizeExpense(item, idx))
-          .filter((item): item is Expense => item !== null)
-      : [];
-
-    const savingSessions = Array.isArray(parsed.savingSessions)
-      ? parsed.savingSessions
-          .map((item, idx) => normalizeSavingSession(item, idx))
-          .filter((item): item is SavingSession => item !== null)
-      : [];
-
-    const loans = Array.isArray(parsed.loans)
-      ? parsed.loans
-          .map((item, idx) => normalizeLoanRecord(item, idx))
-          .filter((item): item is LoanRecord => item !== null)
-      : [];
-
-    const settings = normalizeSettings(parsed.settings);
-    const migrated: AppState = {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      expenses,
-      savingSessions,
-      loans,
-      settings,
-    };
-
-    if (parsed.schemaVersion !== CURRENT_SCHEMA_VERSION) {
+    if (parsed?.schemaVersion !== CURRENT_SCHEMA_VERSION) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
     }
 
@@ -629,6 +637,38 @@ export function saveAppState(state: AppState): void {
   }
 }
 
+export function parseBackupJson(rawText: string): AppState | null {
+  try {
+    const parsed = JSON.parse(rawText) as Partial<AppState> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const hasRecognizableArray =
+      Array.isArray(parsed.expenses) ||
+      Array.isArray(parsed.savingSessions) ||
+      Array.isArray(parsed.loans);
+    if (!hasRecognizableArray) return null;
+    return normalizeAppState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export async function exportFullBackup(state: AppState): Promise<void> {
+  const payload = JSON.stringify(
+    {
+      ...state,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+    },
+    null,
+    2
+  );
+  await exportTextFile(
+    `hisab-kitab-backup-${toLocalDateString()}.json`,
+    payload,
+    'application/json'
+  );
+}
+
 export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string): void {
   const header = ['Date', 'Time', 'Title', 'Category', 'Method', `Amount (${currencySymbol})`];
   const rows = [...expenses]
@@ -643,13 +683,9 @@ export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string)
     ]);
 
   const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `hisab-kitab-expenses-${toLocalDateString()}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  void exportTextFile(
+    `hisab-kitab-expenses-${toLocalDateString()}.csv`,
+    csvContent,
+    'text/csv'
+  );
 }

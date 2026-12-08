@@ -22,7 +22,12 @@ import {
   SavingSessionStatus,
 } from './types/finance';
 import { getLoanRemaining, getSessionTotal, toLocalDateString } from './utils/format';
-import { createSeedState, loadAppState, saveAppState } from './utils/storage';
+import {
+  createSeedState,
+  exportFullBackup,
+  loadAppState,
+  saveAppState,
+} from './utils/storage';
 import { consumeWidgetExpenses, syncWidgetSummary } from './utils/widgetBridge';
 import {
   AppLockConfig,
@@ -796,6 +801,11 @@ export default function App() {
           if (lockConfig.enabled) setIsLocked(true);
         }}
         onStartTour={handleStartTour}
+        onExportBackup={() => exportFullBackup(state)}
+        onRestoreBackup={(restored) => {
+          setState(restored);
+          setSelectedDate(toLocalDateString());
+        }}
         onResetSample={handleResetSample}
         onClearAll={handleClearAll}
       />

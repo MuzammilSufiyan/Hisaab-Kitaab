@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Check,
@@ -8,14 +8,17 @@ import {
   Fingerprint,
   ShieldCheck,
   Compass,
+  Download,
+  Upload,
 } from 'lucide-react';
-import { AppSettings } from '../types/finance';
+import { AppSettings, AppState } from '../types/finance';
 import {
   AppLockConfig,
   LockTimeout,
   hashPin,
   verifyPin,
 } from '../utils/appLock';
+import { parseBackupJson } from '../utils/storage';
 
 interface SettingsSheetProps {
   open: boolean;
@@ -27,6 +30,8 @@ interface SettingsSheetProps {
   onUpdateLockConfig: (next: AppLockConfig) => void;
   onLockNow: () => void;
   onStartTour: () => void;
+  onExportBackup: () => Promise<void> | void;
+  onRestoreBackup: (nextState: AppState) => void;
   onResetSample: () => void;
   onClearAll: () => void;
 }
@@ -49,6 +54,8 @@ export function SettingsSheet({
   onUpdateLockConfig,
   onLockNow,
   onStartTour,
+  onExportBackup,
+  onRestoreBackup,
   onResetSample,
   onClearAll,
 }: SettingsSheetProps) {
@@ -58,6 +65,10 @@ export function SettingsSheet({
   const [confirmAction, setConfirmAction] = useState<'none' | 'reset' | 'clear'>('none');
   const [clearPin, setClearPin] = useState('');
   const [clearPinError, setClearPinError] = useState('');
+  const [backupMessage, setBackupMessage] = useState('');
+  const [backupError, setBackupError] = useState('');
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   // App Lock inline flows
   const [lockMode, setLockMode] = useState<'idle' | 'setup' | 'change' | 'disable'>('idle');
@@ -75,6 +86,9 @@ export function SettingsSheet({
     setConfirmAction('none');
     setClearPin('');
     setClearPinError('');
+    setBackupMessage('');
+    setBackupError('');
+    setExportingBackup(false);
     setLockMode('idle');
     setCurrentPin('');
     setNewPin('');
@@ -170,6 +184,42 @@ export function SettingsSheet({
     }
     onClearAll();
     onClose();
+  };
+
+  const handleExportClick = async () => {
+    setBackupMessage('');
+    setBackupError('');
+    setExportingBackup(true);
+    try {
+      await onExportBackup();
+      setBackupMessage('Backup ready. Save or share the JSON file before reinstalling.');
+    } catch {
+      setBackupError('Unable to export backup on this device.');
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const handleRestoreFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupMessage('');
+    setBackupError('');
+    try {
+      const text = await file.text();
+      const restored = parseBackupJson(text);
+      if (!restored) {
+        setBackupError('Invalid Hisab Kitab backup file.');
+        return;
+      }
+      onRestoreBackup(restored);
+      setBackupMessage(
+        `Restored ${restored.expenses.length} expenses, ${restored.savingSessions.length} saving sessions, and ${restored.loans.length} loan records.`
+      );
+    } catch {
+      setBackupError('Could not read the selected backup file.');
+    }
   };
 
   return (
@@ -522,17 +572,56 @@ export function SettingsSheet({
           </div>
 
           {/* Data management */}
-          <div className="pt-3 border-t border-slate-100 space-y-2">
+          <div className="pt-3 border-t border-slate-100 space-y-2.5">
             <span className="block text-xs font-medium text-slate-500">Data management</span>
+
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => void handleRestoreFileChange(e)}
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={exportingBackup}
+                onClick={() => void handleExportClick()}
+                className="min-h-[44px] px-3 rounded-xl border border-teal-200 bg-teal-50/70 text-xs font-medium text-teal-800 hover:bg-teal-100/70 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{exportingBackup ? 'Exporting…' : 'Export backup'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span>Restore backup</span>
+              </button>
+            </div>
+
+            {backupMessage && (
+              <p className="text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200/80 rounded-xl px-3 py-2">
+                {backupMessage}
+              </p>
+            )}
+            {backupError && (
+              <p className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200/80 rounded-xl px-3 py-2" role="alert">
+                {backupError}
+              </p>
+            )}
 
             {confirmAction === 'none' ? (
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setConfirmAction('reset')}
-                  className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5"
+                  className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span>Restore sample</span>
                 </button>
                 <button
@@ -542,9 +631,9 @@ export function SettingsSheet({
                     setClearPinError('');
                     setConfirmAction('clear');
                   }}
-                  className="min-h-[44px] px-3 rounded-xl border border-rose-200 bg-rose-50/60 text-xs font-medium text-rose-700 hover:bg-rose-100 flex items-center justify-center gap-1.5"
+                  className="min-h-[44px] px-3 rounded-xl border border-rose-200 bg-rose-50/60 text-xs font-medium text-rose-700 hover:bg-rose-100 flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
                   <span>Clear all data</span>
                 </button>
               </div>

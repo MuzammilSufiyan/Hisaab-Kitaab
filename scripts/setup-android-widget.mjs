@@ -59,6 +59,24 @@ if (fs.existsSync(buildGradlePath)) {
     .replace(/versionCode\s+\d+/, `versionCode ${versionCode}`)
     .replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
 
+  if (!gradleContent.includes('HISAB_DEBUG_KEYSTORE')) {
+    gradleContent = gradleContent.replace(
+      '    buildTypes {',
+      `    signingConfigs {
+        debug {
+            def customDebugKeystore = System.getenv("HISAB_DEBUG_KEYSTORE")
+            if (customDebugKeystore != null && file(customDebugKeystore).exists()) {
+                storeFile file(customDebugKeystore)
+                storePassword System.getenv("HISAB_DEBUG_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias System.getenv("HISAB_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword System.getenv("HISAB_DEBUG_KEY_PASSWORD") ?: "android"
+            }
+        }
+    }
+    buildTypes {`
+    );
+  }
+
   if (!gradleContent.includes('androidx.biometric:biometric')) {
     gradleContent = gradleContent.replace(
       'dependencies {',

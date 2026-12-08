@@ -21,6 +21,11 @@ interface HisabWidgetPlugin {
     currencySymbol: string;
     dailyBudget: number;
   }): Promise<void>;
+  shareFile(payload: {
+    filename: string;
+    content: string;
+    mimeType: string;
+  }): Promise<void>;
 }
 
 const HisabWidget = registerPlugin<HisabWidgetPlugin>('HisabWidget');
@@ -100,4 +105,29 @@ export async function syncWidgetSummary(
   } catch {
     // Ignore if widget plugin is unavailable
   }
+}
+
+export async function exportTextFile(
+  filename: string,
+  content: string,
+  mimeType: string
+): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await HisabWidget.shareFile({ filename, content, mimeType });
+      return;
+    } catch {
+      // Fall back to web download below if native share fails
+    }
+  }
+
+  const blob = new Blob([content], { type: `${mimeType};charset=utf-8;` });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
