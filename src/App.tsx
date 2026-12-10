@@ -900,28 +900,21 @@ export default function App() {
         aria-label="Mobile navigation"
         className="md:hidden shrink-0 w-full max-w-full z-40 bg-white border-t border-slate-200/90 pb-safe"
       >
-        <div className="grid grid-cols-5 items-stretch min-h-[60px] px-1 gap-0.5 w-full">
+        <div className="grid grid-cols-5 items-stretch h-[60px] px-1 gap-0.5 w-full">
           {NAV_ITEMS.map((item) => {
             const Icon = NAV_ICON_MAP[item.id];
             const isActive = activeTab === item.id;
-            const isLongLabel = item.label.length > 10;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full min-w-0 min-h-[48px] px-1 pt-2 pb-1 flex flex-col items-center justify-start rounded-xl transition-colors ${
+                className={`w-full min-w-0 h-full px-0.5 pt-1.5 pb-1 flex flex-col items-center justify-start rounded-xl transition-colors ${
                   isActive ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Icon className="w-5 h-5 shrink-0" />
-                <span
-                  className={`mt-1 text-center font-medium tracking-tight max-w-full whitespace-normal break-words line-clamp-2 ${
-                    isLongLabel
-                      ? 'text-[9px] leading-[1.1]'
-                      : 'text-[10px] leading-[1.15]'
-                  }`}
-                >
+                <span className="mt-0.5 text-[10px] leading-[1.15] text-center font-medium tracking-tight max-w-full whitespace-normal break-words line-clamp-2">
                   {item.label}
                 </span>
               </button>
