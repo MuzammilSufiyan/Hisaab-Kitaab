@@ -10,6 +10,8 @@ import {
   Compass,
   Download,
   Upload,
+  Tags,
+  ChevronRight,
 } from 'lucide-react';
 import { AppSettings, AppState } from '../types/finance';
 import {
@@ -23,10 +25,13 @@ import { parseBackupJson } from '../utils/storage';
 interface SettingsSheetProps {
   open: boolean;
   settings: AppSettings;
+  activeExpenseCategoriesCount: number;
+  activeTimeCategoriesCount: number;
   lockConfig: AppLockConfig;
   biometricAvailable: boolean;
   onClose: () => void;
   onSave: (next: AppSettings) => void;
+  onOpenCategories: () => void;
   onUpdateLockConfig: (next: AppLockConfig) => void;
   onLockNow: () => void;
   onStartTour: () => void;
@@ -47,10 +52,13 @@ const LOCK_TIMINGS: { id: LockTimeout; label: string }[] = [
 export function SettingsSheet({
   open,
   settings,
+  activeExpenseCategoriesCount,
+  activeTimeCategoriesCount,
   lockConfig,
   biometricAvailable,
   onClose,
   onSave,
+  onOpenCategories,
   onUpdateLockConfig,
   onLockNow,
   onStartTour,
@@ -312,6 +320,33 @@ export function SettingsSheet({
             <span>Save budgets</span>
           </button>
 
+          {/* Customize Categories */}
+          <div className="pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCategories();
+              }}
+              className="w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-3 text-left transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                  <Tags className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <span className="block text-xs font-semibold text-slate-900">
+                    Customize categories
+                  </span>
+                  <span className="block text-[11px] text-slate-500 tabular-nums truncate">
+                    {activeExpenseCategoriesCount} expense · {activeTimeCategoriesCount} time active
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+          </div>
+
           {/* Backup & Export All Records */}
           <div className="pt-3 border-t border-slate-100 space-y-2.5">
             <div>
@@ -319,7 +354,7 @@ export function SettingsSheet({
                 Backup & export all records
               </span>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Includes expenses, saving sessions, gratuitous loans, time logs, and budget settings.
+                Includes expenses, saving sessions, gratuitous loans, time logs, categories, and settings.
               </p>
             </div>
 

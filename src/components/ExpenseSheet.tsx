@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { X, Trash2, Check } from 'lucide-react';
-import { Expense, ExpenseCategory, PaymentMethod } from '../types/finance';
-import { CATEGORIES, CATEGORY_LIST, toLocalDateString } from '../utils/format';
+import { X, Trash2, Check, SlidersHorizontal } from 'lucide-react';
+import {
+  CustomCategoryItem,
+  Expense,
+  ExpenseCategory,
+  PaymentMethod,
+} from '../types/finance';
+import {
+  resolveExpenseCategory,
+  toLocalDateString,
+  toResolvedCategoryMeta,
+} from '../utils/format';
 import { CategoryIcon } from './CategoryIcon';
 
 interface ExpenseSheetProps {
@@ -9,7 +18,9 @@ interface ExpenseSheetProps {
   initialDate: string;
   editingExpense: Expense | null;
   currencySymbol: string;
+  expenseCategories: CustomCategoryItem[];
   onClose: () => void;
+  onOpenCustomizeCategories?: () => void;
   onSave: (expenseData: Omit<Expense, 'id' | 'createdAt'>, existingId?: string) => void;
   onDelete: (id: string) => void;
 }
@@ -22,7 +33,9 @@ export function ExpenseSheet({
   initialDate,
   editingExpense,
   currencySymbol,
+  expenseCategories,
   onClose,
+  onOpenCustomizeCategories,
   onSave,
   onDelete,
 }: ExpenseSheetProps) {
@@ -39,6 +52,8 @@ export function ExpenseSheet({
     if (!open) return;
     setError('');
     setConfirmDelete(false);
+    const firstVisibleId =
+      expenseCategories.find((c) => !c.hidden)?.id || expenseCategories[0]?.id || 'food';
     if (editingExpense) {
       setAmountStr(String(editingExpense.amount));
       setTitle(editingExpense.title);
@@ -52,14 +67,18 @@ export function ExpenseSheet({
       const mm = String(now.getMinutes()).padStart(2, '0');
       setAmountStr('');
       setTitle('');
-      setCategory('food');
+      setCategory(firstVisibleId);
       setMethod('Card');
       setDate(initialDate || toLocalDateString(now));
       setTime(`${hh}:${mm}`);
     }
-  }, [open, editingExpense, initialDate]);
+  }, [open, editingExpense, initialDate, expenseCategories]);
 
   if (!open) return null;
+
+  const visibleCategories = expenseCategories
+    .filter((c) => !c.hidden || c.id === category)
+    .map(toResolvedCategoryMeta);
 
   const handleQuickAdd = (delta: number) => {
     const current = parseFloat(amountStr) || 0;
@@ -75,7 +94,8 @@ export function ExpenseSheet({
       setError('Enter an amount greater than zero.');
       return;
     }
-    const cleanTitle = title.trim() || CATEGORIES[category].label;
+    const cleanTitle =
+      title.trim() || resolveExpenseCategory(category, expenseCategories).label;
     onSave(
       {
         title: cleanTitle,
@@ -183,9 +203,21 @@ export function ExpenseSheet({
 
           {/* Category grid */}
           <div>
-            <span className="block text-xs font-medium text-slate-500 mb-2">Category</span>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs font-medium text-slate-500">Category</span>
+              {onOpenCustomizeCategories && (
+                <button
+                  type="button"
+                  onClick={onOpenCustomizeCategories}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800 px-2 py-1 -mr-1 rounded-lg hover:bg-teal-50 transition-colors"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Customize</span>
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-2">
-              {CATEGORY_LIST.map((cat) => {
+              {visibleCategories.map((cat) => {
                 const selected = category === cat.id;
                 return (
                   <button
@@ -198,7 +230,7 @@ export function ExpenseSheet({
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    <CategoryIcon category={cat.id} className="w-4 h-4 shrink-0" />
+                    <CategoryIcon category={cat.id} icon={cat.icon} className="w-4 h-4 shrink-0" />
                     <span className="text-[11px] font-medium whitespace-nowrap truncate max-w-full">
                       {cat.shortLabel}
                     </span>

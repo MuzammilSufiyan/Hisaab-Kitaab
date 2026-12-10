@@ -57,6 +57,13 @@ public class HisabWidgetPlugin extends Plugin {
             currencySymbol,
             dailyBudget
         );
+        JSArray expenseCats = call.getArray("expenseCategories");
+        JSArray timeCats = call.getArray("timeCategories");
+        HisabWidgetStorage.syncCategoriesFromApp(
+            getContext(),
+            expenseCats != null ? expenseCats.toString() : null,
+            timeCats != null ? timeCats.toString() : null
+        );
         ExpenseWidgetProvider.updateAllWidgets(getContext());
         call.resolve();
     }

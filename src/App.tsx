@@ -14,6 +14,7 @@ import {
   ActiveTab,
   AppSettings,
   AppState,
+  CustomCategoryItem,
   DayKind,
   Expense,
   LoanDirection,
@@ -59,6 +60,7 @@ import { NewSessionSheet, SessionEntrySheet } from './components/SavingSessionSh
 import { LoanSheet, LoanRepaymentSheet } from './components/LoanSheet';
 import { TimeSheet } from './components/TimeSheet';
 import { SettingsSheet } from './components/SettingsSheet';
+import { CategoryKind, CategoryManagerSheet } from './components/CategoryManagerSheet';
 import { LockScreen } from './components/LockScreen';
 import {
   WalkMeTour,
@@ -89,6 +91,10 @@ export default function App() {
     mode: 'deposit' | 'withdraw';
   }>({ session: null, mode: 'deposit' });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [categoryManagerState, setCategoryManagerState] = useState<{
+    open: boolean;
+    kind: CategoryKind;
+  }>({ open: false, kind: 'expense' });
   const [loanSheetOpen, setLoanSheetOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState<LoanRecord | null>(null);
   const [repaymentLoanId, setRepaymentLoanId] = useState<string | null>(null);
@@ -102,6 +108,17 @@ export default function App() {
   const widgetHydratedRef = useRef(false);
   const lastBackgroundAtRef = useRef<number | null>(null);
   const biometricBusyRef = useRef(false);
+  const latestCategoriesRef = useRef({
+    expenseCategories: state.expenseCategories,
+    timeCategories: state.timeCategories,
+  });
+
+  useEffect(() => {
+    latestCategoriesRef.current = {
+      expenseCategories: state.expenseCategories,
+      timeCategories: state.timeCategories,
+    };
+  }, [state.expenseCategories, state.timeCategories]);
 
   useEffect(() => {
     void checkBiometricSupport().then((res) => {
@@ -146,7 +163,12 @@ export default function App() {
   useEffect(() => {
     saveAppState(state);
     if (widgetHydratedRef.current) {
-      void syncWidgetSummary(state.expenses, state.settings);
+      void syncWidgetSummary(
+        state.expenses,
+        state.settings,
+        state.expenseCategories,
+        state.timeCategories
+      );
     }
   }, [state]);
 
@@ -154,9 +176,10 @@ export default function App() {
     let cancelled = false;
 
     const pullWidgetEntries = async () => {
+      const { expenseCategories, timeCategories } = latestCategoriesRef.current;
       const [incomingExpenses, incomingTimeLogs] = await Promise.all([
-        consumeWidgetExpenses(),
-        consumeWidgetTimeLogs(),
+        consumeWidgetExpenses(expenseCategories),
+        consumeWidgetTimeLogs(timeCategories),
       ]);
       if (cancelled) return;
       widgetHydratedRef.current = true;
@@ -191,7 +214,12 @@ export default function App() {
         });
       } else {
         setState((prev) => {
-          void syncWidgetSummary(prev.expenses, prev.settings);
+          void syncWidgetSummary(
+            prev.expenses,
+            prev.settings,
+            prev.expenseCategories,
+            prev.timeCategories
+          );
           return prev;
         });
       }
@@ -412,6 +440,43 @@ export default function App() {
       ...prev,
       timeLogs: prev.timeLogs.filter((log) => log.id !== id),
     }));
+  };
+
+  const handleSaveCategories = (
+    kind: CategoryKind,
+    nextList: CustomCategoryItem[],
+    reassignMap?: Record<string, string>
+  ) => {
+    setState((prev) => {
+      if (kind === 'expense') {
+        const nextExpenses =
+          reassignMap && Object.keys(reassignMap).length > 0
+            ? prev.expenses.map((e) =>
+                reassignMap[e.category]
+                  ? { ...e, category: reassignMap[e.category] }
+                  : e
+              )
+            : prev.expenses;
+        return {
+          ...prev,
+          expenseCategories: nextList,
+          expenses: nextExpenses,
+        };
+      }
+      const nextTimeLogs =
+        reassignMap && Object.keys(reassignMap).length > 0
+          ? prev.timeLogs.map((log) =>
+              reassignMap[log.category]
+                ? { ...log, category: reassignMap[log.category] }
+                : log
+            )
+          : prev.timeLogs;
+      return {
+        ...prev,
+        timeCategories: nextList,
+        timeLogs: nextTimeLogs,
+      };
+    });
   };
 
   const handleSetDayKind = (date: string, kind: DayKind) => {
@@ -769,6 +834,7 @@ export default function App() {
         {activeTab === 'daily' && (
           <DailyView
             expenses={state.expenses}
+            expenseCategories={state.expenseCategories}
             settings={state.settings}
             selectedDate={selectedDate}
             showTourPrompt={showTourPrompt && !isLocked}
@@ -783,6 +849,7 @@ export default function App() {
         {activeTab === 'report' && (
           <ReportView
             expenses={state.expenses}
+            expenseCategories={state.expenseCategories}
             savingSessions={state.savingSessions}
             settings={state.settings}
             onSelectDateFromReport={(date) => {
@@ -820,6 +887,7 @@ export default function App() {
         {activeTab === 'time' && (
           <TimeView
             timeLogs={state.timeLogs}
+            timeCategories={state.timeCategories}
             dayTypeOverrides={state.dayTypeOverrides}
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
@@ -909,7 +977,11 @@ export default function App() {
         initialDate={selectedDate}
         editingExpense={editingExpense}
         currencySymbol={state.settings.currencySymbol}
+        expenseCategories={state.expenseCategories}
         onClose={() => setExpenseSheetOpen(false)}
+        onOpenCustomizeCategories={() =>
+          setCategoryManagerState({ open: true, kind: 'expense' })
+        }
         onSave={handleSaveExpense}
         onDelete={handleDeleteExpense}
       />
@@ -949,7 +1021,11 @@ export default function App() {
         open={timeSheetOpen}
         initialDate={selectedDate}
         editingLog={editingTimeLog}
+        timeCategories={state.timeCategories}
         onClose={() => setTimeSheetOpen(false)}
+        onOpenCustomizeCategories={() =>
+          setCategoryManagerState({ open: true, kind: 'time' })
+        }
         onSave={handleSaveTimeLog}
         onDelete={handleDeleteTimeLog}
       />
@@ -957,10 +1033,22 @@ export default function App() {
       <SettingsSheet
         open={settingsOpen}
         settings={state.settings}
+        activeExpenseCategoriesCount={
+          state.expenseCategories.filter((c) => !c.hidden).length
+        }
+        activeTimeCategoriesCount={
+          state.timeCategories.filter((c) => !c.hidden).length
+        }
         lockConfig={lockConfig}
         biometricAvailable={biometricAvailable}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
+        onOpenCategories={() =>
+          setCategoryManagerState({
+            open: true,
+            kind: activeTab === 'time' ? 'time' : 'expense',
+          })
+        }
         onUpdateLockConfig={(next) => {
           setLockConfig(next);
           if (!next.enabled) setIsLocked(false);
@@ -976,6 +1064,23 @@ export default function App() {
         }}
         onResetSample={handleResetSample}
         onClearAll={handleClearAll}
+      />
+
+      <CategoryManagerSheet
+        open={categoryManagerState.open}
+        initialKind={categoryManagerState.kind}
+        expenseCategories={state.expenseCategories}
+        timeCategories={state.timeCategories}
+        expenseUsageCount={state.expenses.reduce<Record<string, number>>((acc, e) => {
+          acc[e.category] = (acc[e.category] || 0) + 1;
+          return acc;
+        }, {})}
+        timeUsageCount={state.timeLogs.reduce<Record<string, number>>((acc, log) => {
+          acc[log.category] = (acc[log.category] || 0) + 1;
+          return acc;
+        }, {})}
+        onClose={() => setCategoryManagerState((prev) => ({ ...prev, open: false }))}
+        onSaveCategories={handleSaveCategories}
       />
 
       {!isLocked && (

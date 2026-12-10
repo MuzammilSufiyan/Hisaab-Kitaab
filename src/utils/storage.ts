@@ -1,6 +1,9 @@
 import {
   AppSettings,
   AppState,
+  CategoryColorKey,
+  CategoryIconKey,
+  CustomCategoryItem,
   DayKind,
   Expense,
   ExpenseCategory,
@@ -15,14 +18,25 @@ import {
   TimeCategory,
   TimeLog,
 } from '../types/finance';
-import { getEffectiveDayKind, shiftDate, toLocalDateString } from './format';
+import {
+  CATEGORY_COLOR_PALETTES,
+  CATEGORY_ICON_OPTIONS,
+  DEFAULT_EXPENSE_CATEGORIES,
+  DEFAULT_TIME_CATEGORIES,
+  deriveShortLabel,
+  getEffectiveDayKind,
+  resolveExpenseCategory,
+  resolveTimeCategory,
+  shiftDate,
+  toLocalDateString,
+} from './format';
 import { exportTextFile } from './widgetBridge';
 
 const STORAGE_KEY = 'tally_expense_tracker_v1';
 const BACKUP_STORAGE_KEY = 'tally_expense_tracker_backup_v1';
 const PRE_MIGRATION_STORAGE_KEY = 'tally_expense_tracker_pre_migration_v1';
 const CORRUPT_STORAGE_KEY = 'tally_expense_tracker_corrupt_raw_v1';
-const CURRENT_SCHEMA_VERSION = 4;
+const CURRENT_SCHEMA_VERSION = 5;
 
 const DEFAULT_SETTINGS: AppSettings = {
   currencySymbol: '$',
@@ -30,33 +44,19 @@ const DEFAULT_SETTINGS: AppSettings = {
   monthlyBudget: 1800,
 };
 
-const VALID_CATEGORIES = new Set<ExpenseCategory>([
-  'food',
-  'groceries',
-  'transport',
-  'bills',
-  'shopping',
-  'health',
-  'leisure',
-  'charity',
-  'other',
-]);
-
+const VALID_DEFAULT_CATEGORIES = new Set<string>(
+  DEFAULT_EXPENSE_CATEGORIES.map((c) => c.id)
+);
 const VALID_METHODS = new Set<PaymentMethod>(['Card', 'Cash', 'Transfer']);
 const VALID_SESSION_STATUSES = new Set<SavingSessionStatus>(['active', 'completed', 'paused']);
 const VALID_SESSION_KINDS = new Set<SavingSessionKind>(['challenge', 'goal', 'sprint']);
 const VALID_LOAN_DIRECTIONS = new Set<LoanDirection>(['lent', 'borrowed']);
 const VALID_DAY_KINDS = new Set<DayKind>(['weekday', 'weekend', 'holiday']);
-const VALID_TIME_CATEGORIES = new Set<TimeCategory>([
-  'work',
-  'family',
-  'health',
-  'chores',
-  'learning',
-  'prayer',
-  'rest',
-  'leisure',
-]);
+const VALID_DEFAULT_TIME_CATEGORIES = new Set<string>(
+  DEFAULT_TIME_CATEGORIES.map((c) => c.id)
+);
+const VALID_COLOR_KEYS = new Set<string>(Object.keys(CATEGORY_COLOR_PALETTES));
+const VALID_ICON_KEYS = new Set<string>(CATEGORY_ICON_OPTIONS.map((i) => i.key));
 
 export function createSeedState(): AppState {
   const today = toLocalDateString();
@@ -537,11 +537,79 @@ export function createSeedState(): AppState {
     loans,
     timeLogs,
     dayTypeOverrides,
+    expenseCategories: DEFAULT_EXPENSE_CATEGORIES.map((c) => ({ ...c })),
+    timeCategories: DEFAULT_TIME_CATEGORIES.map((c) => ({ ...c })),
     settings: { ...DEFAULT_SETTINGS },
   };
 }
 
-function normalizeExpense(raw: unknown, fallbackIndex: number): Expense | null {
+function normalizeCategoryList(
+  raw: unknown,
+  defaults: CustomCategoryItem[],
+  fallbackIcon: CategoryIconKey,
+  fallbackColor: CategoryColorKey
+): CustomCategoryItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return defaults.map((d) => ({ ...d }));
+  }
+
+  const defaultById = new Map(defaults.map((d) => [d.id, d]));
+  const seen = new Set<string>();
+  const normalized: CustomCategoryItem[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<CustomCategoryItem>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const def = defaultById.get(id);
+    const label =
+      typeof obj.label === 'string' && obj.label.trim()
+        ? obj.label.trim().slice(0, 32)
+        : def?.label || 'Category';
+    const shortLabel =
+      typeof obj.shortLabel === 'string' && obj.shortLabel.trim()
+        ? obj.shortLabel.trim().slice(0, 14)
+        : deriveShortLabel(label);
+    const icon: CategoryIconKey =
+      typeof obj.icon === 'string' && VALID_ICON_KEYS.has(obj.icon)
+        ? (obj.icon as CategoryIconKey)
+        : def?.icon || fallbackIcon;
+    const color: CategoryColorKey =
+      typeof obj.color === 'string' && VALID_COLOR_KEYS.has(obj.color)
+        ? (obj.color as CategoryColorKey)
+        : def?.color || fallbackColor;
+
+    normalized.push({
+      id,
+      label,
+      shortLabel,
+      icon,
+      color,
+      hidden: Boolean(obj.hidden),
+      isDefault: Boolean(def || obj.isDefault),
+    });
+  }
+
+  if (normalized.length === 0) {
+    return defaults.map((d) => ({ ...d }));
+  }
+
+  // Ensure at least one category remains visible
+  if (!normalized.some((c) => !c.hidden)) {
+    normalized[0] = { ...normalized[0], hidden: false };
+  }
+
+  return normalized;
+}
+
+function normalizeExpense(
+  raw: unknown,
+  fallbackIndex: number,
+  validCategoryIds: Set<string>
+): Expense | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Partial<Expense>;
   const amount = Number(item.amount);
@@ -549,8 +617,10 @@ function normalizeExpense(raw: unknown, fallbackIndex: number): Expense | null {
 
   const today = toLocalDateString();
   const category: ExpenseCategory =
-    typeof item.category === 'string' && VALID_CATEGORIES.has(item.category as ExpenseCategory)
-      ? (item.category as ExpenseCategory)
+    typeof item.category === 'string' &&
+    item.category.trim() &&
+    (validCategoryIds.has(item.category) || VALID_DEFAULT_CATEGORIES.has(item.category))
+      ? item.category.trim()
       : 'other';
   const method: PaymentMethod =
     typeof item.method === 'string' && VALID_METHODS.has(item.method as PaymentMethod)
@@ -727,15 +797,21 @@ function normalizeSettings(raw: unknown): AppSettings {
   };
 }
 
-function normalizeTimeLog(raw: unknown, fallbackIndex: number): TimeLog | null {
+function normalizeTimeLog(
+  raw: unknown,
+  fallbackIndex: number,
+  validTimeCategoryIds: Set<string>
+): TimeLog | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Partial<TimeLog>;
   const minutes = Number(item.minutes);
   if (!Number.isFinite(minutes) || minutes <= 0) return null;
 
   const category: TimeCategory =
-    typeof item.category === 'string' && VALID_TIME_CATEGORIES.has(item.category as TimeCategory)
-      ? (item.category as TimeCategory)
+    typeof item.category === 'string' &&
+    item.category.trim() &&
+    (validTimeCategoryIds.has(item.category) || VALID_DEFAULT_TIME_CATEGORIES.has(item.category))
+      ? item.category.trim()
       : 'work';
 
   return {
@@ -785,9 +861,26 @@ function normalizeAppState(parsed: unknown): AppState | null {
     return null;
   }
   const obj = parsed as Partial<AppState>;
+
+  const expenseCategories = normalizeCategoryList(
+    obj.expenseCategories,
+    DEFAULT_EXPENSE_CATEGORIES,
+    'tag',
+    'slate'
+  );
+  const timeCategories = normalizeCategoryList(
+    obj.timeCategories,
+    DEFAULT_TIME_CATEGORIES,
+    'work',
+    'teal'
+  );
+
+  const validExpenseIds = new Set(expenseCategories.map((c) => c.id));
+  const validTimeIds = new Set(timeCategories.map((c) => c.id));
+
   const expenses = Array.isArray(obj.expenses)
     ? obj.expenses
-        .map((item, idx) => normalizeExpense(item, idx))
+        .map((item, idx) => normalizeExpense(item, idx, validExpenseIds))
         .filter((item): item is Expense => item !== null)
     : [];
 
@@ -805,7 +898,7 @@ function normalizeAppState(parsed: unknown): AppState | null {
 
   const timeLogs = Array.isArray(obj.timeLogs)
     ? obj.timeLogs
-        .map((item, idx) => normalizeTimeLog(item, idx))
+        .map((item, idx) => normalizeTimeLog(item, idx, validTimeIds))
         .filter((item): item is TimeLog => item !== null)
     : [];
 
@@ -818,6 +911,8 @@ function normalizeAppState(parsed: unknown): AppState | null {
     loans,
     timeLogs,
     dayTypeOverrides,
+    expenseCategories,
+    timeCategories,
     settings,
   };
 }
@@ -929,18 +1024,25 @@ export async function exportFullBackup(state: AppState): Promise<void> {
   );
 }
 
-export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string): Promise<void> {
+export function exportExpensesToCsv(
+  expenses: Expense[],
+  currencySymbol: string,
+  expenseCategories?: CustomCategoryItem[]
+): Promise<void> {
   const header = ['Date', 'Time', 'Title', 'Category', 'Method', `Amount (${currencySymbol})`];
   const rows = [...expenses]
     .sort((a, b) => (a.date === b.date ? b.time.localeCompare(a.time) : b.date.localeCompare(a.date)))
-    .map((e) => [
-      e.date,
-      e.time,
-      `"${e.title.replace(/"/g, '""')}"`,
-      e.category,
-      e.method,
-      e.amount.toFixed(2),
-    ]);
+    .map((e) => {
+      const catLabel = resolveExpenseCategory(e.category, expenseCategories).label;
+      return [
+        e.date,
+        e.time,
+        `"${e.title.replace(/"/g, '""')}"`,
+        `"${catLabel.replace(/"/g, '""')}"`,
+        e.method,
+        e.amount.toFixed(2),
+      ];
+    });
 
   const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
   return exportTextFile(
@@ -952,7 +1054,8 @@ export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string)
 
 export function exportTimeLogsToCsv(
   timeLogs: TimeLog[],
-  dayTypeOverrides: Record<string, DayKind>
+  dayTypeOverrides: Record<string, DayKind>,
+  timeCategories?: CustomCategoryItem[]
 ): Promise<void> {
   const header = ['Date', 'Day Type', 'Start Time', 'Activity', 'Category', 'Minutes', 'Hours', 'Note'];
   const rows = [...timeLogs]
@@ -961,16 +1064,19 @@ export function exportTimeLogsToCsv(
         ? b.startTime.localeCompare(a.startTime)
         : b.date.localeCompare(a.date)
     )
-    .map((log) => [
-      log.date,
-      getEffectiveDayKind(log.date, dayTypeOverrides),
-      log.startTime,
-      `"${log.title.replace(/"/g, '""')}"`,
-      log.category,
-      String(log.minutes),
-      (log.minutes / 60).toFixed(2),
-      `"${log.note.replace(/"/g, '""')}"`,
-    ]);
+    .map((log) => {
+      const catLabel = resolveTimeCategory(log.category, timeCategories).label;
+      return [
+        log.date,
+        getEffectiveDayKind(log.date, dayTypeOverrides),
+        log.startTime,
+        `"${log.title.replace(/"/g, '""')}"`,
+        `"${catLabel.replace(/"/g, '""')}"`,
+        String(log.minutes),
+        (log.minutes / 60).toFixed(2),
+        `"${log.note.replace(/"/g, '""')}"`,
+      ];
+    });
 
   const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
   return exportTextFile(

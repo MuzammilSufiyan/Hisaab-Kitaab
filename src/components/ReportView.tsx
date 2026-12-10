@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Download, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import {
   AppSettings,
+  CustomCategoryItem,
   Expense,
   ExpenseCategory,
   PaymentMethod,
@@ -9,13 +10,13 @@ import {
   SavingSession,
 } from '../types/finance';
 import {
-  CATEGORIES,
   daysBetween,
   formatCurrency,
   formatCurrencyExact,
   formatHumanDate,
   getDayChipParts,
   getSessionTotal,
+  resolveExpenseCategory,
   shiftDate,
   toLocalDateString,
 } from '../utils/format';
@@ -24,6 +25,7 @@ import { CategoryIcon } from './CategoryIcon';
 
 interface ReportViewProps {
   expenses: Expense[];
+  expenseCategories: CustomCategoryItem[];
   savingSessions: SavingSession[];
   settings: AppSettings;
   onSelectDateFromReport: (date: string) => void;
@@ -38,6 +40,7 @@ const PERIOD_OPTIONS: { id: ReportPeriod; label: string }[] = [
 
 export function ReportView({
   expenses,
+  expenseCategories,
   savingSessions,
   settings,
   onSelectDateFromReport,
@@ -51,7 +54,7 @@ export function ReportView({
   const handleExportCsv = async () => {
     setCsvStatus('exporting');
     try {
-      await exportExpensesToCsv(periodExpenses, settings.currencySymbol);
+      await exportExpensesToCsv(periodExpenses, settings.currencySymbol, expenseCategories);
       setCsvStatus('done');
       window.setTimeout(() => setCsvStatus('idle'), 2000);
     } catch {
@@ -405,7 +408,7 @@ export function ReportView({
           ) : (
             <div className="space-y-2.5">
               {categoryBreakdown.map((item) => {
-                const cat = CATEGORIES[item.category];
+                const cat = resolveExpenseCategory(item.category, expenseCategories);
                 const isExpanded = expandedCategory === item.category;
                 const catExpenses = isExpanded
                   ? periodExpenses
@@ -428,7 +431,7 @@ export function ReportView({
                           <div
                             className={`w-8 h-8 rounded-lg ${cat.bgTintClass} ${cat.textClass} flex items-center justify-center shrink-0`}
                           >
-                            <CategoryIcon category={item.category} className="w-4 h-4" />
+                            <CategoryIcon category={item.category} icon={cat.icon} className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-slate-900 truncate">

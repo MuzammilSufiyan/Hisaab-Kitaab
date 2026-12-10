@@ -21,60 +21,19 @@ public class QuickLogActivity extends AppCompatActivity {
 
     public static final String EXTRA_MODE = "extra_mode";
 
-    private static final String[] EXPENSE_CATEGORY_IDS = {
-        "food",
-        "groceries",
-        "transport",
-        "bills",
-        "shopping",
-        "health",
-        "leisure",
-        "charity",
-        "other"
-    };
-
-    private static final String[] EXPENSE_CATEGORY_LABELS = {
-        "Food & Dining",
-        "Groceries",
-        "Transport",
-        "Bills & Utilities",
-        "Shopping",
-        "Health & Care",
-        "Leisure",
-        "Charity & Giving",
-        "Other"
-    };
-
     private static final String[] PAYMENT_METHODS = {
         "Card",
         "Cash",
         "Transfer"
     };
 
-    private static final String[] TIME_CATEGORY_IDS = {
-        "work",
-        "family",
-        "health",
-        "learning",
-        "prayer",
-        "chores",
-        "rest",
-        "leisure"
-    };
-
-    private static final String[] TIME_CATEGORY_LABELS = {
-        "Work & Focus",
-        "Family & Social",
-        "Fitness & Health",
-        "Study & Reading",
-        "Prayer & Reflection",
-        "Errands & Chores",
-        "Sleep & Rest",
-        "Leisure & Screen"
-    };
-
     private static final int[] CHUNK_MINUTES = { 5, 10, 20, 30, 60, 120, 240 };
     private static final int[] CHUNKS_DESC = { 240, 120, 60, 30, 20, 10, 5 };
+
+    private String[] expenseCategoryIds;
+    private String[] expenseCategoryLabels;
+    private String[] timeCategoryIds;
+    private String[] timeCategoryLabels;
 
     private boolean isTimeMode = false;
     private boolean isSyncingDuration = false;
@@ -117,6 +76,14 @@ public class QuickLogActivity extends AppCompatActivity {
             );
         }
 
+        String[][] syncedExpenseCats = HisabWidgetStorage.getExpenseCategories(this);
+        expenseCategoryIds = syncedExpenseCats[0];
+        expenseCategoryLabels = syncedExpenseCats[1];
+
+        String[][] syncedTimeCats = HisabWidgetStorage.getTimeCategories(this);
+        timeCategoryIds = syncedTimeCats[0];
+        timeCategoryLabels = syncedTimeCats[1];
+
         String currency = HisabWidgetStorage.getCurrencySymbol(this);
 
         dialogTitle = findViewById(R.id.quick_dialog_title);
@@ -157,7 +124,7 @@ public class QuickLogActivity extends AppCompatActivity {
         ArrayAdapter<String> expenseCatAdapter = new ArrayAdapter<>(
             this,
             android.R.layout.simple_spinner_item,
-            EXPENSE_CATEGORY_LABELS
+            expenseCategoryLabels
         );
         expenseCatAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         categorySpinner.setAdapter(expenseCatAdapter);
@@ -173,7 +140,7 @@ public class QuickLogActivity extends AppCompatActivity {
         ArrayAdapter<String> timeCatAdapter = new ArrayAdapter<>(
             this,
             android.R.layout.simple_spinner_item,
-            TIME_CATEGORY_LABELS
+            timeCategoryLabels
         );
         timeCatAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         timeCategorySpinner.setAdapter(timeCatAdapter);
@@ -362,8 +329,8 @@ public class QuickLogActivity extends AppCompatActivity {
         }
 
         int catIndex = categorySpinner.getSelectedItemPosition();
-        String categoryId = EXPENSE_CATEGORY_IDS[Math.max(0, Math.min(catIndex, EXPENSE_CATEGORY_IDS.length - 1))];
-        String categoryLabel = EXPENSE_CATEGORY_LABELS[Math.max(0, Math.min(catIndex, EXPENSE_CATEGORY_LABELS.length - 1))];
+        String categoryId = expenseCategoryIds[Math.max(0, Math.min(catIndex, expenseCategoryIds.length - 1))];
+        String categoryLabel = expenseCategoryLabels[Math.max(0, Math.min(catIndex, expenseCategoryLabels.length - 1))];
 
         int methodIndex = methodSpinner.getSelectedItemPosition();
         String method = PAYMENT_METHODS[Math.max(0, Math.min(methodIndex, PAYMENT_METHODS.length - 1))];
@@ -399,8 +366,8 @@ public class QuickLogActivity extends AppCompatActivity {
         }
 
         int catIndex = timeCategorySpinner.getSelectedItemPosition();
-        String categoryId = TIME_CATEGORY_IDS[Math.max(0, Math.min(catIndex, TIME_CATEGORY_IDS.length - 1))];
-        String categoryLabel = TIME_CATEGORY_LABELS[Math.max(0, Math.min(catIndex, TIME_CATEGORY_LABELS.length - 1))];
+        String categoryId = timeCategoryIds[Math.max(0, Math.min(catIndex, timeCategoryIds.length - 1))];
+        String categoryLabel = timeCategoryLabels[Math.max(0, Math.min(catIndex, timeCategoryLabels.length - 1))];
 
         String title = timeTitleInput.getText().toString().trim();
         if (title.isEmpty()) {

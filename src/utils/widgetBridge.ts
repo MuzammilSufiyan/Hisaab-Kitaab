@@ -1,13 +1,20 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   AppSettings,
+  CustomCategoryItem,
   Expense,
   ExpenseCategory,
   PaymentMethod,
   TimeCategory,
   TimeLog,
 } from '../types/finance';
-import { CATEGORIES, TIME_CATEGORIES, toLocalDateString } from './format';
+import {
+  CATEGORIES,
+  TIME_CATEGORIES,
+  resolveExpenseCategory,
+  resolveTimeCategory,
+  toLocalDateString,
+} from './format';
 
 interface RawWidgetExpense {
   id?: string;
@@ -31,6 +38,11 @@ interface RawWidgetTimeLog {
   createdAt?: number;
 }
 
+interface WidgetCategoryEntry {
+  id: string;
+  label: string;
+}
+
 interface HisabWidgetPlugin {
   consumePendingExpenses(): Promise<{ expenses?: RawWidgetExpense[] }>;
   consumePendingTimeLogs(): Promise<{ timeLogs?: RawWidgetTimeLog[] }>;
@@ -39,6 +51,8 @@ interface HisabWidgetPlugin {
     todayTotal: number;
     currencySymbol: string;
     dailyBudget: number;
+    expenseCategories?: WidgetCategoryEntry[];
+    timeCategories?: WidgetCategoryEntry[];
   }): Promise<void>;
   shareFile(payload: {
     filename: string;
@@ -52,15 +66,15 @@ const HisabWidget = registerPlugin<HisabWidgetPlugin>('HisabWidget');
 const VALID_METHODS: PaymentMethod[] = ['Card', 'Cash', 'Transfer'];
 
 function sanitizeCategory(raw?: string): ExpenseCategory {
-  if (raw && raw in CATEGORIES) {
-    return raw as ExpenseCategory;
+  if (raw && raw.trim()) {
+    return raw.trim();
   }
   return 'other';
 }
 
 function sanitizeTimeCategory(raw?: string): TimeCategory {
-  if (raw && raw in TIME_CATEGORIES) {
-    return raw as TimeCategory;
+  if (raw && raw.trim()) {
+    return raw.trim();
   }
   return 'work';
 }
@@ -72,7 +86,9 @@ function sanitizeMethod(raw?: string): PaymentMethod {
   return 'Card';
 }
 
-export async function consumeWidgetExpenses(): Promise<Expense[]> {
+export async function consumeWidgetExpenses(
+  expenseCategories?: CustomCategoryItem[]
+): Promise<Expense[]> {
   if (!Capacitor.isNativePlatform()) {
     return [];
   }
@@ -86,6 +102,10 @@ export async function consumeWidgetExpenses(): Promise<Expense[]> {
       const amount = Number(item.amount);
       if (!Number.isFinite(amount) || amount <= 0) continue;
       const category = sanitizeCategory(item.category);
+      const fallbackLabel =
+        category in CATEGORIES
+          ? CATEGORIES[category as keyof typeof CATEGORIES].label
+          : resolveExpenseCategory(category, expenseCategories).label;
       cleaned.push({
         id:
           typeof item.id === 'string' && item.id.trim()
@@ -94,7 +114,7 @@ export async function consumeWidgetExpenses(): Promise<Expense[]> {
         title:
           typeof item.title === 'string' && item.title.trim()
             ? item.title.trim()
-            : CATEGORIES[category].label,
+            : fallbackLabel,
         amount: Math.round(amount * 100) / 100,
         category,
         method: sanitizeMethod(item.method),
@@ -109,7 +129,9 @@ export async function consumeWidgetExpenses(): Promise<Expense[]> {
   }
 }
 
-export async function consumeWidgetTimeLogs(): Promise<TimeLog[]> {
+export async function consumeWidgetTimeLogs(
+  timeCategories?: CustomCategoryItem[]
+): Promise<TimeLog[]> {
   if (!Capacitor.isNativePlatform()) {
     return [];
   }
@@ -123,6 +145,10 @@ export async function consumeWidgetTimeLogs(): Promise<TimeLog[]> {
       const minutes = Math.round(Number(item.minutes));
       if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1440) continue;
       const category = sanitizeTimeCategory(item.category);
+      const fallbackLabel =
+        category in TIME_CATEGORIES
+          ? TIME_CATEGORIES[category as keyof typeof TIME_CATEGORIES].label
+          : resolveTimeCategory(category, timeCategories).label;
       cleaned.push({
         id:
           typeof item.id === 'string' && item.id.trim()
@@ -131,7 +157,7 @@ export async function consumeWidgetTimeLogs(): Promise<TimeLog[]> {
         title:
           typeof item.title === 'string' && item.title.trim()
             ? item.title.trim()
-            : TIME_CATEGORIES[category].label,
+            : fallbackLabel,
         category,
         minutes,
         date: typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : today,
@@ -151,7 +177,9 @@ export async function consumeWidgetTimeLogs(): Promise<TimeLog[]> {
 
 export async function syncWidgetSummary(
   expenses: Expense[],
-  settings: AppSettings
+  settings: AppSettings,
+  expenseCategories?: CustomCategoryItem[],
+  timeCategories?: CustomCategoryItem[]
 ): Promise<void> {
   if (!Capacitor.isNativePlatform()) {
     return;
@@ -162,11 +190,20 @@ export async function syncWidgetSummary(
       .filter((e) => e.date === todayDate)
       .reduce((sum, e) => sum + e.amount, 0);
 
+    const activeExpenseCats = expenseCategories
+      ?.filter((c) => !c.hidden)
+      .map((c) => ({ id: c.id, label: c.label }));
+    const activeTimeCats = timeCategories
+      ?.filter((c) => !c.hidden)
+      .map((c) => ({ id: c.id, label: c.label }));
+
     await HisabWidget.syncSummary({
       todayDate,
       todayTotal: Math.round(todayTotal * 100) / 100,
       currencySymbol: settings.currencySymbol,
       dailyBudget: settings.dailyBudget,
+      expenseCategories: activeExpenseCats,
+      timeCategories: activeTimeCats,
     });
   } catch {
     // Ignore if widget plugin is unavailable

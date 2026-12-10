@@ -9,22 +9,28 @@ import {
   Compass,
   X,
 } from 'lucide-react';
-import { AppSettings, Expense, ExpenseCategory } from '../types/finance';
 import {
-  CATEGORIES,
-  CATEGORY_LIST,
+  AppSettings,
+  CustomCategoryItem,
+  Expense,
+  ExpenseCategory,
+} from '../types/finance';
+import {
   formatCurrency,
   formatCurrencyExact,
   formatHumanDate,
   getDayChipParts,
+  resolveExpenseCategory,
   shiftDate,
   toLocalDateString,
+  toResolvedCategoryMeta,
 } from '../utils/format';
 import { CategoryIcon } from './CategoryIcon';
 import { ProgressRing } from './ProgressRing';
 
 interface DailyViewProps {
   expenses: Expense[];
+  expenseCategories: CustomCategoryItem[];
   settings: AppSettings;
   selectedDate: string;
   showTourPrompt?: boolean;
@@ -37,6 +43,7 @@ interface DailyViewProps {
 
 export function DailyView({
   expenses,
+  expenseCategories,
   settings,
   selectedDate,
   showTourPrompt = false,
@@ -82,12 +89,13 @@ export function DailyView({
     const q = searchQuery.trim().toLowerCase();
     return dayExpenses.filter((e) => {
       if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
-      if (q && !e.title.toLowerCase().includes(q) && !CATEGORIES[e.category].label.toLowerCase().includes(q)) {
+      const catMeta = resolveExpenseCategory(e.category, expenseCategories);
+      if (q && !e.title.toLowerCase().includes(q) && !catMeta.label.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [dayExpenses, categoryFilter, searchQuery]);
+  }, [dayExpenses, categoryFilter, searchQuery, expenseCategories]);
 
   const dayTotal = useMemo(
     () => dayExpenses.reduce((sum, e) => sum + e.amount, 0),
@@ -333,9 +341,12 @@ export function DailyView({
           >
             All ({dayExpenses.length})
           </button>
-          {CATEGORY_LIST.map((cat) => {
+          {expenseCategories.map((rawCat) => {
+            const cat = toResolvedCategoryMeta(rawCat);
             const count = dayExpenses.filter((e) => e.category === cat.id).length;
-            if (count === 0 && categoryFilter !== cat.id) return null;
+            if ((count === 0 && categoryFilter !== cat.id) || (cat.hidden && count === 0)) {
+              return null;
+            }
             return (
               <button
                 key={cat.id}
@@ -405,7 +416,7 @@ export function DailyView({
         ) : (
           <ul className="divide-y divide-slate-100">
             {filteredDayExpenses.map((expense) => {
-              const cat = CATEGORIES[expense.category];
+              const cat = resolveExpenseCategory(expense.category, expenseCategories);
               return (
                 <li key={expense.id}>
                   <button
@@ -416,7 +427,7 @@ export function DailyView({
                     <div
                       className={`w-10 h-10 rounded-xl ${cat.bgTintClass} ${cat.textClass} flex items-center justify-center shrink-0`}
                     >
-                      <CategoryIcon category={expense.category} className="w-4 h-4" />
+                      <CategoryIcon category={expense.category} icon={cat.icon} className="w-4 h-4" />
                     </div>
 
                     <div className="flex-1 min-w-0">

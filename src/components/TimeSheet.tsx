@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { X, Check, Trash2 } from 'lucide-react';
-import { TimeCategory, TimeLog } from '../types/finance';
-import { TIME_CATEGORY_LIST, formatDuration, toLocalDateString } from '../utils/format';
+import { X, Check, Trash2, SlidersHorizontal } from 'lucide-react';
+import { CustomCategoryItem, TimeCategory, TimeLog } from '../types/finance';
+import {
+  formatDuration,
+  resolveTimeCategory,
+  toLocalDateString,
+  toResolvedCategoryMeta,
+} from '../utils/format';
 import { TimeCategoryIcon } from './TimeCategoryIcon';
 
 interface TimeSheetProps {
   open: boolean;
   initialDate: string;
   editingLog: TimeLog | null;
+  timeCategories: CustomCategoryItem[];
   onClose: () => void;
+  onOpenCustomizeCategories?: () => void;
   onSave: (
     data: {
       title: string;
@@ -55,7 +62,9 @@ export function TimeSheet({
   open,
   initialDate,
   editingLog,
+  timeCategories,
   onClose,
+  onOpenCustomizeCategories,
   onSave,
   onDelete,
 }: TimeSheetProps) {
@@ -74,6 +83,8 @@ export function TimeSheet({
     if (!open) return;
     setError('');
     setConfirmDelete(false);
+    const firstVisibleId =
+      timeCategories.find((c) => !c.hidden)?.id || timeCategories[0]?.id || 'work';
     if (editingLog) {
       setTitle(editingLog.title);
       setCategory(editingLog.category);
@@ -88,7 +99,7 @@ export function TimeSheet({
       const hh = String(now.getHours()).padStart(2, '0');
       const mm = String(now.getMinutes()).padStart(2, '0');
       setTitle('');
-      setCategory('work');
+      setCategory(firstVisibleId);
       setHoursStr('0');
       setMinutesStr('0');
       setSelectedChunks([]);
@@ -96,9 +107,13 @@ export function TimeSheet({
       setStartTime(`${hh}:${mm}`);
       setNote('');
     }
-  }, [open, editingLog, initialDate]);
+  }, [open, editingLog, initialDate, timeCategories]);
 
   if (!open) return null;
+
+  const visibleTimeCategories = timeCategories
+    .filter((c) => !c.hidden || c.id === category)
+    .map(toResolvedCategoryMeta);
 
   const currentTotalMinutes =
     Math.max(0, parseInt(hoursStr || '0', 10) || 0) * 60 +
@@ -147,8 +162,7 @@ export function TimeSheet({
       return;
     }
 
-    const fallbackLabel =
-      TIME_CATEGORY_LIST.find((c) => c.id === category)?.label || 'Activity';
+    const fallbackLabel = resolveTimeCategory(category, timeCategories).label;
 
     onSave(
       {
@@ -313,9 +327,21 @@ export function TimeSheet({
 
           {/* Category grid */}
           <div>
-            <span className="block text-xs font-medium text-slate-500 mb-2">Routine category</span>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs font-medium text-slate-500">Routine category</span>
+              {onOpenCustomizeCategories && (
+                <button
+                  type="button"
+                  onClick={onOpenCustomizeCategories}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800 px-2 py-1 -mr-1 rounded-lg hover:bg-teal-50 transition-colors"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Customize</span>
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-4 gap-2">
-              {TIME_CATEGORY_LIST.map((cat) => {
+              {visibleTimeCategories.map((cat) => {
                 const active = category === cat.id;
                 return (
                   <button
@@ -328,7 +354,7 @@ export function TimeSheet({
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    <TimeCategoryIcon category={cat.id} className="w-4 h-4 shrink-0" />
+                    <TimeCategoryIcon category={cat.id} icon={cat.icon} className="w-4 h-4 shrink-0" />
                     <span className="text-[11px] font-medium whitespace-nowrap truncate max-w-full">
                       {cat.shortLabel}
                     </span>

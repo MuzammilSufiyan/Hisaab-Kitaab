@@ -9,19 +9,24 @@ import {
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
-import { DayKind, TimeCategory, TimeLog } from '../types/finance';
+import {
+  CustomCategoryItem,
+  DayKind,
+  TimeCategory,
+  TimeLog,
+} from '../types/finance';
 import {
   DAY_KIND_LABELS,
-  TIME_CATEGORIES,
-  TIME_CATEGORY_LIST,
   formatDuration,
   formatHoursDecimal,
   formatHumanDate,
   getDayChipParts,
   getDefaultDayKind,
   getEffectiveDayKind,
+  resolveTimeCategory,
   shiftDate,
   toLocalDateString,
+  toResolvedCategoryMeta,
 } from '../utils/format';
 import { exportTimeLogsToCsv } from '../utils/storage';
 import { ProgressRing } from './ProgressRing';
@@ -32,6 +37,7 @@ type RoutineFilter = 'compare' | DayKind;
 
 interface TimeViewProps {
   timeLogs: TimeLog[];
+  timeCategories: CustomCategoryItem[];
   dayTypeOverrides: Record<string, DayKind>;
   selectedDate: string;
   onSelectDate: (date: string) => void;
@@ -44,6 +50,7 @@ const DAY_KINDS: DayKind[] = ['weekday', 'weekend', 'holiday'];
 
 export function TimeView({
   timeLogs,
+  timeCategories,
   dayTypeOverrides,
   selectedDate,
   onSelectDate,
@@ -90,17 +97,18 @@ export function TimeView({
     const q = searchQuery.trim().toLowerCase();
     return dayLogs.filter((log) => {
       if (categoryFilter !== 'all' && log.category !== categoryFilter) return false;
+      const catMeta = resolveTimeCategory(log.category, timeCategories);
       if (
         q &&
         !log.title.toLowerCase().includes(q) &&
         !log.note.toLowerCase().includes(q) &&
-        !TIME_CATEGORIES[log.category].label.toLowerCase().includes(q)
+        !catMeta.label.toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [dayLogs, categoryFilter, searchQuery]);
+  }, [dayLogs, categoryFilter, searchQuery, timeCategories]);
 
   const dayTotalMinutes = useMemo(
     () => dayLogs.reduce((sum, l) => sum + l.minutes, 0),
@@ -127,18 +135,28 @@ export function TimeView({
       holiday: 0,
     };
 
-    const categoryMinutesByKind: Record<DayKind, Record<TimeCategory, number>> = {
-      weekday: { work: 0, family: 0, health: 0, learning: 0, prayer: 0, chores: 0, rest: 0, leisure: 0 },
-      weekend: { work: 0, family: 0, health: 0, learning: 0, prayer: 0, chores: 0, rest: 0, leisure: 0 },
-      holiday: { work: 0, family: 0, health: 0, learning: 0, prayer: 0, chores: 0, rest: 0, leisure: 0 },
+    const categoryMinutesByKind: Record<DayKind, Record<string, number>> = {
+      weekday: {},
+      weekend: {},
+      holiday: {},
     };
 
+    const allCategoryIds = new Set<string>(timeCategories.map((c) => c.id));
     for (const log of timeLogs) {
+      allCategoryIds.add(log.category);
       const kind = getEffectiveDayKind(log.date, dayTypeOverrides);
       daySets[kind].add(log.date);
       totalMinutesByKind[kind] += log.minutes;
-      categoryMinutesByKind[kind][log.category] += log.minutes;
+      categoryMinutesByKind[kind][log.category] =
+        (categoryMinutesByKind[kind][log.category] || 0) + log.minutes;
     }
+
+    const orderedCategories = [
+      ...timeCategories.map(toResolvedCategoryMeta),
+      ...Array.from(allCategoryIds)
+        .filter((id) => !timeCategories.some((c) => c.id === id))
+        .map((id) => resolveTimeCategory(id, timeCategories)),
+    ];
 
     const statsByKind = DAY_KINDS.reduce((acc, kind) => {
       const dayCount = daySets[kind].size;
@@ -147,8 +165,8 @@ export function TimeView({
 
       let topCategory: TimeCategory | null = null;
       let topMinutes = 0;
-      for (const cat of TIME_CATEGORY_LIST) {
-        const val = categoryMinutesByKind[kind][cat.id];
+      for (const cat of orderedCategories) {
+        const val = categoryMinutesByKind[kind][cat.id] || 0;
         if (val > topMinutes) {
           topMinutes = val;
           topCategory = cat.id;
@@ -166,37 +184,33 @@ export function TimeView({
     }, {} as Record<DayKind, { dayCount: number; totalMinutes: number; avgMinutesPerDay: number; topCategory: TimeCategory | null; topAvgMinutes: number }>);
 
     // Per-category comparison rows (average minutes per tracked day of each kind)
-    const categoryRows = TIME_CATEGORY_LIST.map((cat) => {
-      const weekdayAvg =
-        daySets.weekday.size > 0
-          ? Math.round(categoryMinutesByKind.weekday[cat.id] / daySets.weekday.size)
-          : 0;
-      const weekendAvg =
-        daySets.weekend.size > 0
-          ? Math.round(categoryMinutesByKind.weekend[cat.id] / daySets.weekend.size)
-          : 0;
-      const holidayAvg =
-        daySets.holiday.size > 0
-          ? Math.round(categoryMinutesByKind.holiday[cat.id] / daySets.holiday.size)
-          : 0;
-      const totalAcrossAll =
-        categoryMinutesByKind.weekday[cat.id] +
-        categoryMinutesByKind.weekend[cat.id] +
-        categoryMinutesByKind.holiday[cat.id];
+    const categoryRows = orderedCategories
+      .map((cat) => {
+        const wTotal = categoryMinutesByKind.weekday[cat.id] || 0;
+        const wkTotal = categoryMinutesByKind.weekend[cat.id] || 0;
+        const hTotal = categoryMinutesByKind.holiday[cat.id] || 0;
 
-      return {
-        meta: cat,
-        weekdayAvg,
-        weekendAvg,
-        holidayAvg,
-        totalByKind: {
-          weekday: categoryMinutesByKind.weekday[cat.id],
-          weekend: categoryMinutesByKind.weekend[cat.id],
-          holiday: categoryMinutesByKind.holiday[cat.id],
-        },
-        totalAcrossAll,
-      };
-    })
+        const weekdayAvg =
+          daySets.weekday.size > 0 ? Math.round(wTotal / daySets.weekday.size) : 0;
+        const weekendAvg =
+          daySets.weekend.size > 0 ? Math.round(wkTotal / daySets.weekend.size) : 0;
+        const holidayAvg =
+          daySets.holiday.size > 0 ? Math.round(hTotal / daySets.holiday.size) : 0;
+        const totalAcrossAll = wTotal + wkTotal + hTotal;
+
+        return {
+          meta: cat,
+          weekdayAvg,
+          weekendAvg,
+          holidayAvg,
+          totalByKind: {
+            weekday: wTotal,
+            weekend: wkTotal,
+            holiday: hTotal,
+          },
+          totalAcrossAll,
+        };
+      })
       .filter((row) => row.totalAcrossAll > 0)
       .sort((a, b) => {
         if (routineFilter === 'compare') {
@@ -262,12 +276,12 @@ export function TimeView({
       maxCategoryAvg,
       recentDays,
     };
-  }, [timeLogs, dayTypeOverrides, routineFilter]);
+  }, [timeLogs, timeCategories, dayTypeOverrides, routineFilter]);
 
   const handleExportCsv = async () => {
     setCsvStatus('exporting');
     try {
-      await exportTimeLogsToCsv(timeLogs, dayTypeOverrides);
+      await exportTimeLogsToCsv(timeLogs, dayTypeOverrides, timeCategories);
       setCsvStatus('done');
       window.setTimeout(() => setCsvStatus('idle'), 2000);
     } catch {
@@ -524,9 +538,12 @@ export function TimeView({
               >
                 All ({dayLogs.length})
               </button>
-              {TIME_CATEGORY_LIST.map((cat) => {
+              {timeCategories.map((rawCat) => {
+                const cat = toResolvedCategoryMeta(rawCat);
                 const count = dayLogs.filter((l) => l.category === cat.id).length;
-                if (count === 0 && categoryFilter !== cat.id) return null;
+                if ((count === 0 && categoryFilter !== cat.id) || (cat.hidden && count === 0)) {
+                  return null;
+                }
                 return (
                   <button
                     key={cat.id}
@@ -589,7 +606,7 @@ export function TimeView({
             ) : (
               <ul className="divide-y divide-slate-100">
                 {filteredDayLogs.map((log) => {
-                  const meta = TIME_CATEGORIES[log.category];
+                  const meta = resolveTimeCategory(log.category, timeCategories);
                   return (
                     <li key={log.id}>
                       <button
@@ -601,7 +618,7 @@ export function TimeView({
                           <div
                             className={`w-9 h-9 rounded-full ${meta.bgTintClass} ${meta.textClass} flex items-center justify-center shrink-0`}
                           >
-                            <TimeCategoryIcon category={log.category} className="w-4 h-4" />
+                            <TimeCategoryIcon category={log.category} icon={meta.icon} className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
                             <p className="text-sm font-semibold text-slate-900 truncate">
@@ -641,7 +658,9 @@ export function TimeView({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {DAY_KINDS.map((kind) => {
               const stat = routineAnalysis.statsByKind[kind];
-              const topMeta = stat.topCategory ? TIME_CATEGORIES[stat.topCategory] : null;
+              const topMeta = stat.topCategory
+                ? resolveTimeCategory(stat.topCategory, timeCategories)
+                : null;
               return (
                 <div
                   key={kind}
@@ -776,7 +795,7 @@ export function TimeView({
                           <div
                             className={`w-7 h-7 rounded-full ${row.meta.bgTintClass} ${row.meta.textClass} flex items-center justify-center shrink-0`}
                           >
-                            <TimeCategoryIcon category={row.meta.id} className="w-3.5 h-3.5" />
+                            <TimeCategoryIcon category={row.meta.id} icon={row.meta.icon} className="w-3.5 h-3.5" />
                           </div>
                           <span className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
                             {row.meta.label}
@@ -853,7 +872,7 @@ export function TimeView({
               </div>
               <ul className="divide-y divide-slate-100">
                 {routineAnalysis.recentDays.map((day) => {
-                  const topMeta = TIME_CATEGORIES[day.topCategory];
+                  const topMeta = resolveTimeCategory(day.topCategory, timeCategories);
                   return (
                     <li key={day.date}>
                       <button
