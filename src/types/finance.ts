@@ -68,6 +68,29 @@ export interface LoanRecord {
   createdAt: number;
 }
 
+export type DayKind = 'weekday' | 'weekend' | 'holiday';
+
+export type TimeCategory =
+  | 'work'
+  | 'family'
+  | 'health'
+  | 'chores'
+  | 'learning'
+  | 'prayer'
+  | 'rest'
+  | 'leisure';
+
+export interface TimeLog {
+  id: string;
+  title: string;
+  category: TimeCategory;
+  minutes: number;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  note: string;
+  createdAt: number;
+}
+
 export interface AppSettings {
   currencySymbol: string;
   dailyBudget: number;
@@ -79,8 +102,10 @@ export interface AppState {
   expenses: Expense[];
   savingSessions: SavingSession[];
   loans: LoanRecord[];
+  timeLogs: TimeLog[];
+  dayTypeOverrides: Record<string, DayKind>;
   settings: AppSettings;
 }
 
-export type ActiveTab = 'daily' | 'report' | 'savings' | 'loans';
+export type ActiveTab = 'daily' | 'report' | 'savings' | 'loans' | 'time';
 export type ReportPeriod = 'week' | 'month' | 'thirty' | 'all';

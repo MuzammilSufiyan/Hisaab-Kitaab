@@ -1,4 +1,4 @@
-import { ExpenseCategory } from '../types/finance';
+import { DayKind, ExpenseCategory, TimeCategory } from '../types/finance';
 
 export interface CategoryMeta {
   id: ExpenseCategory;
@@ -95,6 +95,127 @@ export const CATEGORIES: Record<ExpenseCategory, CategoryMeta> = {
 };
 
 export const CATEGORY_LIST: CategoryMeta[] = Object.values(CATEGORIES);
+
+export interface TimeCategoryMeta {
+  id: TimeCategory;
+  label: string;
+  shortLabel: string;
+  accentHex: string;
+  bgTintClass: string;
+  textClass: string;
+  barClass: string;
+}
+
+export const TIME_CATEGORIES: Record<TimeCategory, TimeCategoryMeta> = {
+  work: {
+    id: 'work',
+    label: 'Work & Focus',
+    shortLabel: 'Work',
+    accentHex: '#0F766E',
+    bgTintClass: 'bg-teal-50',
+    textClass: 'text-teal-700',
+    barClass: 'bg-teal-700',
+  },
+  family: {
+    id: 'family',
+    label: 'Family & Social',
+    shortLabel: 'Family',
+    accentHex: '#B45309',
+    bgTintClass: 'bg-amber-50',
+    textClass: 'text-amber-700',
+    barClass: 'bg-amber-600',
+  },
+  health: {
+    id: 'health',
+    label: 'Fitness & Health',
+    shortLabel: 'Fitness',
+    accentHex: '#15803D',
+    bgTintClass: 'bg-emerald-50',
+    textClass: 'text-emerald-700',
+    barClass: 'bg-emerald-700',
+  },
+  learning: {
+    id: 'learning',
+    label: 'Study & Reading',
+    shortLabel: 'Study',
+    accentHex: '#0369A1',
+    bgTintClass: 'bg-sky-50',
+    textClass: 'text-sky-700',
+    barClass: 'bg-sky-700',
+  },
+  prayer: {
+    id: 'prayer',
+    label: 'Prayer & Reflection',
+    shortLabel: 'Prayer',
+    accentHex: '#0D9488',
+    bgTintClass: 'bg-teal-50',
+    textClass: 'text-teal-700',
+    barClass: 'bg-teal-600',
+  },
+  chores: {
+    id: 'chores',
+    label: 'Errands & Chores',
+    shortLabel: 'Chores',
+    accentHex: '#475569',
+    bgTintClass: 'bg-slate-100',
+    textClass: 'text-slate-700',
+    barClass: 'bg-slate-600',
+  },
+  rest: {
+    id: 'rest',
+    label: 'Sleep & Rest',
+    shortLabel: 'Rest',
+    accentHex: '#4338CA',
+    bgTintClass: 'bg-indigo-50',
+    textClass: 'text-indigo-700',
+    barClass: 'bg-indigo-600',
+  },
+  leisure: {
+    id: 'leisure',
+    label: 'Leisure & Screen',
+    shortLabel: 'Leisure',
+    accentHex: '#BE123C',
+    bgTintClass: 'bg-rose-50',
+    textClass: 'text-rose-700',
+    barClass: 'bg-rose-600',
+  },
+};
+
+export const TIME_CATEGORY_LIST: TimeCategoryMeta[] = Object.values(TIME_CATEGORIES);
+
+export const DAY_KIND_LABELS: Record<DayKind, string> = {
+  weekday: 'Weekday',
+  weekend: 'Weekend',
+  holiday: 'Holiday',
+};
+
+export function getDefaultDayKind(dateStr: string): DayKind {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dow = dt.getDay();
+  return dow === 0 || dow === 6 ? 'weekend' : 'weekday';
+}
+
+export function getEffectiveDayKind(
+  dateStr: string,
+  overrides: Record<string, DayKind>
+): DayKind {
+  return overrides[dateStr] || getDefaultDayKind(dateStr);
+}
+
+export function formatDuration(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const hrs = Math.floor(safe / 60);
+  const mins = safe % 60;
+  if (hrs === 0) return `${mins}m`;
+  if (mins === 0) return `${hrs}h`;
+  return `${hrs}h ${mins}m`;
+}
+
+export function formatHoursDecimal(totalMinutes: number): string {
+  const hrs = Math.max(0, totalMinutes) / 60;
+  return hrs >= 10 ? `${hrs.toFixed(1)}h` : `${hrs.toFixed(1)}h`;
+}
 
 export function toLocalDateString(date: Date = new Date()): string {
   const y = date.getFullYear();

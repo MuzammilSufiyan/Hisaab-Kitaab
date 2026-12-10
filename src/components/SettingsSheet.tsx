@@ -215,7 +215,7 @@ export function SettingsSheet({
       }
       onRestoreBackup(restored);
       setBackupMessage(
-        `Restored ${restored.expenses.length} expenses, ${restored.savingSessions.length} saving sessions, and ${restored.loans.length} loan records.`
+        `Restored ${restored.expenses.length} expenses, ${restored.savingSessions.length} saving sessions, ${restored.loans.length} loans, and ${restored.timeLogs.length} time logs.`
       );
     } catch {
       setBackupError('Could not read the selected backup file.');
@@ -319,7 +319,7 @@ export function SettingsSheet({
                 Backup & export all records
               </span>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Includes expenses, saving sessions, gratuitous loans, and budget settings.
+                Includes expenses, saving sessions, gratuitous loans, time logs, and budget settings.
               </p>
             </div>
 
@@ -652,7 +652,7 @@ export function SettingsSheet({
             ) : confirmAction === 'reset' ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                 <p className="text-xs text-slate-700">
-                  Replace current data with sample expenses, saving sessions, and loan records?
+                  Replace current data with sample expenses, saving sessions, loan records, and time logs?
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -679,7 +679,7 @@ export function SettingsSheet({
                 {lockConfig.enabled && lockConfig.pinHash ? (
                   <>
                     <p className="text-xs text-slate-800 font-medium">
-                      Enter your 4-digit PIN to delete all expenses, saving sessions, and borrowed/lent records.
+                      Enter your 4-digit PIN to delete all expenses, saving sessions, loans, and time logs.
                     </p>
                     <input
                       type="password"

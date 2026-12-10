@@ -14,6 +14,7 @@ public final class HisabWidgetStorage {
 
     private static final String PREFS_NAME = "hisab_kitab_widget_prefs";
     private static final String KEY_PENDING = "pending_expenses";
+    private static final String KEY_PENDING_TIME = "pending_time_logs";
     private static final String KEY_TODAY_DATE = "today_date";
     private static final String KEY_TODAY_TOTAL = "today_total";
     private static final String KEY_CURRENCY = "currency_symbol";
@@ -109,6 +110,56 @@ public final class HisabWidgetStorage {
         }
     }
 
+    public static synchronized void addPendingTimeLog(
+        Context context,
+        String title,
+        int minutes,
+        String category,
+        String note
+    ) {
+        if (minutes <= 0 || minutes > 1440) return;
+        SharedPreferences prefs = getPrefs(context);
+        String today = getCurrentDate();
+        String startTime = getCurrentTime();
+        long now = System.currentTimeMillis();
+
+        JSONArray array;
+        try {
+            array = new JSONArray(prefs.getString(KEY_PENDING_TIME, "[]"));
+        } catch (JSONException e) {
+            array = new JSONArray();
+        }
+
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("id", "wgt-tl-" + now + "-" + (int) (Math.random() * 9000 + 1000));
+            obj.put("title", title);
+            obj.put("category", category);
+            obj.put("minutes", minutes);
+            obj.put("date", today);
+            obj.put("startTime", startTime);
+            obj.put("note", note != null ? note : "");
+            obj.put("createdAt", now);
+            array.put(obj);
+        } catch (JSONException ignored) {}
+
+        prefs
+            .edit()
+            .putString(KEY_PENDING_TIME, array.toString())
+            .apply();
+    }
+
+    public static synchronized JSONArray consumePendingTimeLogs(Context context) {
+        SharedPreferences prefs = getPrefs(context);
+        String raw = prefs.getString(KEY_PENDING_TIME, "[]");
+        prefs.edit().putString(KEY_PENDING_TIME, "[]").apply();
+        try {
+            return new JSONArray(raw);
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
     public static synchronized void syncFromApp(
         Context context,
         String todayDate,
@@ -143,5 +194,18 @@ public final class HisabWidgetStorage {
         nf.setMinimumFractionDigits(2);
         nf.setMaximumFractionDigits(2);
         return symbol + nf.format(amount);
+    }
+
+    public static String formatDuration(int totalMinutes) {
+        int clamped = Math.max(0, totalMinutes);
+        int hours = clamped / 60;
+        int mins = clamped % 60;
+        if (hours <= 0) {
+            return mins + "m";
+        }
+        if (mins == 0) {
+            return hours + "h";
+        }
+        return hours + "h " + mins + "m";
     }
 }

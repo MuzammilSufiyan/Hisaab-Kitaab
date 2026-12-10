@@ -2,7 +2,7 @@
 <resources>
     <string name="widget_description">One-tap daily expense logging and today summary for Hisab Kitab</string>
     <string name="widget_1x1_label">Quick Log (1×1)</string>
-    <string name="widget_1x1_description">Compact 1×1 shortcut to log an expense without opening Hisab Kitab</string>
+    <string name="widget_1x1_description">Compact 1×1 shortcut to log expenses or time spent without opening Hisab Kitab</string>
     <style name="HisabQuickDialogTheme" parent="Theme.AppCompat.Light.Dialog">
         <item name="windowNoTitle">true</item>
         <item name="android:windowNoTitle">true</item>

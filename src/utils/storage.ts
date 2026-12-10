@@ -1,6 +1,7 @@
 import {
   AppSettings,
   AppState,
+  DayKind,
   Expense,
   ExpenseCategory,
   LoanDirection,
@@ -11,15 +12,17 @@ import {
   SavingSession,
   SavingSessionKind,
   SavingSessionStatus,
+  TimeCategory,
+  TimeLog,
 } from '../types/finance';
-import { shiftDate, toLocalDateString } from './format';
+import { getEffectiveDayKind, shiftDate, toLocalDateString } from './format';
 import { exportTextFile } from './widgetBridge';
 
 const STORAGE_KEY = 'tally_expense_tracker_v1';
 const BACKUP_STORAGE_KEY = 'tally_expense_tracker_backup_v1';
 const PRE_MIGRATION_STORAGE_KEY = 'tally_expense_tracker_pre_migration_v1';
 const CORRUPT_STORAGE_KEY = 'tally_expense_tracker_corrupt_raw_v1';
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 4;
 
 const DEFAULT_SETTINGS: AppSettings = {
   currencySymbol: '$',
@@ -43,6 +46,17 @@ const VALID_METHODS = new Set<PaymentMethod>(['Card', 'Cash', 'Transfer']);
 const VALID_SESSION_STATUSES = new Set<SavingSessionStatus>(['active', 'completed', 'paused']);
 const VALID_SESSION_KINDS = new Set<SavingSessionKind>(['challenge', 'goal', 'sprint']);
 const VALID_LOAN_DIRECTIONS = new Set<LoanDirection>(['lent', 'borrowed']);
+const VALID_DAY_KINDS = new Set<DayKind>(['weekday', 'weekend', 'holiday']);
+const VALID_TIME_CATEGORIES = new Set<TimeCategory>([
+  'work',
+  'family',
+  'health',
+  'chores',
+  'learning',
+  'prayer',
+  'rest',
+  'leisure',
+]);
 
 export function createSeedState(): AppState {
   const today = toLocalDateString();
@@ -374,11 +388,155 @@ export function createSeedState(): AppState {
     },
   ];
 
+  // Build realistic sample time logs anchored to actual weekday, weekend, and holiday dates
+  const recentDates = Array.from({ length: 10 }, (_, idx) => shiftDate(today, -idx));
+  const findRecentDate = (isWeekend: boolean, skipDate?: string) =>
+    recentDates.find((d) => {
+      if (d === skipDate) return false;
+      const [yy, mm, dd] = d.split('-').map(Number);
+      const dow = new Date(yy, mm - 1, dd).getDay();
+      return isWeekend ? dow === 0 || dow === 6 : dow >= 1 && dow <= 5;
+    }) || today;
+
+  const weekdayOne = findRecentDate(false);
+  const weekdayTwo = findRecentDate(false, weekdayOne);
+  const holidayDate = findRecentDate(false, weekdayTwo === weekdayOne ? undefined : weekdayTwo);
+  const weekendOne = findRecentDate(true);
+
+  const dayTypeOverrides: Record<string, DayKind> = {
+    [holidayDate]: 'holiday',
+  };
+
+  const timeLogs: TimeLog[] = [
+    {
+      id: 'tl-1',
+      title: 'Deep work sprint',
+      category: 'work',
+      minutes: 270,
+      date: weekdayOne,
+      startTime: '09:30',
+      note: 'Core tasks and meetings',
+      createdAt: now - 3600 * 1000 * 6,
+    },
+    {
+      id: 'tl-2',
+      title: 'Morning walk & stretch',
+      category: 'health',
+      minutes: 45,
+      date: weekdayOne,
+      startTime: '07:00',
+      note: 'Outdoor brisk walk',
+      createdAt: now - 3600 * 1000 * 8,
+    },
+    {
+      id: 'tl-3',
+      title: 'Evening reading',
+      category: 'learning',
+      minutes: 50,
+      date: weekdayOne,
+      startTime: '21:00',
+      note: 'Non-fiction chapter',
+      createdAt: now - 3600 * 1000 * 2,
+    },
+    {
+      id: 'tl-4',
+      title: 'Night sleep',
+      category: 'rest',
+      minutes: 420,
+      date: weekdayOne,
+      startTime: '23:00',
+      note: '7 hours sleep',
+      createdAt: now - 3600 * 1000 * 9,
+    },
+    {
+      id: 'tl-5',
+      title: 'Office & project review',
+      category: 'work',
+      minutes: 450,
+      date: weekdayTwo,
+      startTime: '09:00',
+      note: 'Full weekday shift',
+      createdAt: now - 86400 * 1000 * 2,
+    },
+    {
+      id: 'tl-6',
+      title: 'Prayer & quiet reflection',
+      category: 'prayer',
+      minutes: 45,
+      date: weekdayTwo,
+      startTime: '06:00',
+      note: 'Morning & evening routine',
+      createdAt: now - 86400 * 1000 * 2 - 5000,
+    },
+    {
+      id: 'tl-7',
+      title: 'Family brunch & outing',
+      category: 'family',
+      minutes: 210,
+      date: weekendOne,
+      startTime: '10:30',
+      note: 'Quality time with family',
+      createdAt: now - 86400 * 1000 * 3,
+    },
+    {
+      id: 'tl-8',
+      title: 'Weekly grocery & home chores',
+      category: 'chores',
+      minutes: 120,
+      date: weekendOne,
+      startTime: '15:00',
+      note: 'Pantry restock and laundry',
+      createdAt: now - 86400 * 1000 * 3 - 4000,
+    },
+    {
+      id: 'tl-9',
+      title: 'Weekend sleep-in',
+      category: 'rest',
+      minutes: 510,
+      date: weekendOne,
+      startTime: '23:30',
+      note: '8.5 hours rest',
+      createdAt: now - 86400 * 1000 * 3 - 8000,
+    },
+    {
+      id: 'tl-10',
+      title: 'Holiday visit & lunch',
+      category: 'family',
+      minutes: 240,
+      date: holidayDate,
+      startTime: '12:00',
+      note: 'Public holiday gathering',
+      createdAt: now - 86400 * 1000 * 5,
+    },
+    {
+      id: 'tl-11',
+      title: 'Movie & unwind',
+      category: 'leisure',
+      minutes: 150,
+      date: holidayDate,
+      startTime: '19:30',
+      note: 'Evening relaxation',
+      createdAt: now - 86400 * 1000 * 5 - 3000,
+    },
+    {
+      id: 'tl-12',
+      title: 'Holiday rest',
+      category: 'rest',
+      minutes: 480,
+      date: holidayDate,
+      startTime: '23:00',
+      note: '8 hours sleep',
+      createdAt: now - 86400 * 1000 * 5 - 6000,
+    },
+  ];
+
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     expenses,
     savingSessions,
     loans,
+    timeLogs,
+    dayTypeOverrides,
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -569,6 +727,59 @@ function normalizeSettings(raw: unknown): AppSettings {
   };
 }
 
+function normalizeTimeLog(raw: unknown, fallbackIndex: number): TimeLog | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<TimeLog>;
+  const minutes = Number(item.minutes);
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
+
+  const category: TimeCategory =
+    typeof item.category === 'string' && VALID_TIME_CATEGORIES.has(item.category as TimeCategory)
+      ? (item.category as TimeCategory)
+      : 'work';
+
+  return {
+    id:
+      typeof item.id === 'string' && item.id
+        ? item.id
+        : `tl-migrated-${Date.now()}-${fallbackIndex}`,
+    title:
+      typeof item.title === 'string' && item.title.trim()
+        ? item.title.trim()
+        : 'Time entry',
+    category,
+    minutes: Math.min(1440, Math.round(minutes)),
+    date:
+      typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+        ? item.date
+        : toLocalDateString(),
+    startTime:
+      typeof item.startTime === 'string' && /^\d{2}:\d{2}$/.test(item.startTime)
+        ? item.startTime
+        : '09:00',
+    note: typeof item.note === 'string' ? item.note : '',
+    createdAt:
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : Date.now(),
+  };
+}
+
+function normalizeDayTypeOverrides(raw: unknown): Record<string, DayKind> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, DayKind> = {};
+  for (const [dateKey, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      /^\d{4}-\d{2}-\d{2}$/.test(dateKey) &&
+      typeof val === 'string' &&
+      VALID_DAY_KINDS.has(val as DayKind)
+    ) {
+      result[dateKey] = val as DayKind;
+    }
+  }
+  return result;
+}
+
 function normalizeAppState(parsed: unknown): AppState | null {
   if (!parsed || typeof parsed !== 'object') {
     return null;
@@ -592,12 +803,21 @@ function normalizeAppState(parsed: unknown): AppState | null {
         .filter((item): item is LoanRecord => item !== null)
     : [];
 
+  const timeLogs = Array.isArray(obj.timeLogs)
+    ? obj.timeLogs
+        .map((item, idx) => normalizeTimeLog(item, idx))
+        .filter((item): item is TimeLog => item !== null)
+    : [];
+
+  const dayTypeOverrides = normalizeDayTypeOverrides(obj.dayTypeOverrides);
   const settings = normalizeSettings(obj.settings);
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     expenses,
     savingSessions,
     loans,
+    timeLogs,
+    dayTypeOverrides,
     settings,
   };
 }
@@ -683,7 +903,8 @@ export function parseBackupJson(rawText: string): AppState | null {
     const hasRecognizableArray =
       Array.isArray(parsed.expenses) ||
       Array.isArray(parsed.savingSessions) ||
-      Array.isArray(parsed.loans);
+      Array.isArray(parsed.loans) ||
+      Array.isArray(parsed.timeLogs);
     if (!hasRecognizableArray) return null;
     return normalizeAppState(parsed);
   } catch {
@@ -724,6 +945,36 @@ export function exportExpensesToCsv(expenses: Expense[], currencySymbol: string)
   const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
   return exportTextFile(
     `hisab-kitab-expenses-${toLocalDateString()}.csv`,
+    csvContent,
+    'text/csv'
+  );
+}
+
+export function exportTimeLogsToCsv(
+  timeLogs: TimeLog[],
+  dayTypeOverrides: Record<string, DayKind>
+): Promise<void> {
+  const header = ['Date', 'Day Type', 'Start Time', 'Activity', 'Category', 'Minutes', 'Hours', 'Note'];
+  const rows = [...timeLogs]
+    .sort((a, b) =>
+      a.date === b.date
+        ? b.startTime.localeCompare(a.startTime)
+        : b.date.localeCompare(a.date)
+    )
+    .map((log) => [
+      log.date,
+      getEffectiveDayKind(log.date, dayTypeOverrides),
+      log.startTime,
+      `"${log.title.replace(/"/g, '""')}"`,
+      log.category,
+      String(log.minutes),
+      (log.minutes / 60).toFixed(2),
+      `"${log.note.replace(/"/g, '""')}"`,
+    ]);
+
+  const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+  return exportTextFile(
+    `hisab-kitab-time-routine-${toLocalDateString()}.csv`,
     csvContent,
     'text/csv'
   );

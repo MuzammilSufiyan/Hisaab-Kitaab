@@ -32,6 +32,18 @@ public class HisabWidgetPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void consumePendingTimeLogs(PluginCall call) {
+        JSONArray pending = HisabWidgetStorage.consumePendingTimeLogs(getContext());
+        JSObject result = new JSObject();
+        try {
+            result.put("timeLogs", new JSArray(pending.toString()));
+        } catch (JSONException e) {
+            result.put("timeLogs", new JSArray());
+        }
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void syncSummary(PluginCall call) {
         String todayDate = call.getString("todayDate", HisabWidgetStorage.getCurrentDate());
         double todayTotal = call.getDouble("todayTotal", 0.0);

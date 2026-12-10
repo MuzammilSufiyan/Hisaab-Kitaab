@@ -8,11 +8,13 @@ import {
   BookOpenText,
   HelpCircle,
   HandCoins,
+  Clock,
 } from 'lucide-react';
 import {
   ActiveTab,
   AppSettings,
   AppState,
+  DayKind,
   Expense,
   LoanDirection,
   LoanRecord,
@@ -20,15 +22,26 @@ import {
   SavingSession,
   SavingSessionKind,
   SavingSessionStatus,
+  TimeCategory,
+  TimeLog,
 } from './types/finance';
-import { getLoanRemaining, getSessionTotal, toLocalDateString } from './utils/format';
+import {
+  getDefaultDayKind,
+  getLoanRemaining,
+  getSessionTotal,
+  toLocalDateString,
+} from './utils/format';
 import {
   createSeedState,
   exportFullBackup,
   loadAppState,
   saveAppState,
 } from './utils/storage';
-import { consumeWidgetExpenses, syncWidgetSummary } from './utils/widgetBridge';
+import {
+  consumeWidgetExpenses,
+  consumeWidgetTimeLogs,
+  syncWidgetSummary,
+} from './utils/widgetBridge';
 import {
   AppLockConfig,
   checkBiometricSupport,
@@ -40,9 +53,11 @@ import { DailyView } from './components/DailyView';
 import { ReportView } from './components/ReportView';
 import { SavingsView } from './components/SavingsView';
 import { LoansView } from './components/LoansView';
+import { TimeView } from './components/TimeView';
 import { ExpenseSheet } from './components/ExpenseSheet';
 import { NewSessionSheet, SessionEntrySheet } from './components/SavingSessionSheet';
 import { LoanSheet, LoanRepaymentSheet } from './components/LoanSheet';
+import { TimeSheet } from './components/TimeSheet';
 import { SettingsSheet } from './components/SettingsSheet';
 import { LockScreen } from './components/LockScreen';
 import {
@@ -53,9 +68,10 @@ import {
 
 const NAV_ITEMS: { id: ActiveTab; label: string; desktopLabel: string }[] = [
   { id: 'daily', label: 'Daily', desktopLabel: 'Daily' },
-  { id: 'report', label: 'Report', desktopLabel: 'Overall Report' },
-  { id: 'savings', label: 'Savings', desktopLabel: 'Saving Sessions' },
+  { id: 'report', label: 'Report', desktopLabel: 'Report' },
+  { id: 'savings', label: 'Savings', desktopLabel: 'Savings' },
   { id: 'loans', label: 'Gratuitous loan', desktopLabel: 'Gratuitous loan' },
+  { id: 'time', label: 'Time', desktopLabel: 'Time' },
 ];
 
 export default function App() {
@@ -76,6 +92,8 @@ export default function App() {
   const [loanSheetOpen, setLoanSheetOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState<LoanRecord | null>(null);
   const [repaymentLoanId, setRepaymentLoanId] = useState<string | null>(null);
+  const [timeSheetOpen, setTimeSheetOpen] = useState(false);
+  const [editingTimeLog, setEditingTimeLog] = useState<TimeLog | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [showTourPrompt, setShowTourPrompt] = useState<boolean>(() => !hasCompletedTour());
   const [lockConfig, setLockConfig] = useState<AppLockConfig>(() => loadAppLockConfig());
@@ -135,18 +153,40 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
-    const pullWidgetExpenses = async () => {
-      const incoming = await consumeWidgetExpenses();
+    const pullWidgetEntries = async () => {
+      const [incomingExpenses, incomingTimeLogs] = await Promise.all([
+        consumeWidgetExpenses(),
+        consumeWidgetTimeLogs(),
+      ]);
       if (cancelled) return;
       widgetHydratedRef.current = true;
-      if (incoming.length > 0) {
+
+      if (incomingExpenses.length > 0 || incomingTimeLogs.length > 0) {
         setState((prev) => {
-          const existingIds = new Set(prev.expenses.map((e) => e.id));
-          const uniqueIncoming = incoming.filter((e) => !existingIds.has(e.id));
-          if (uniqueIncoming.length === 0) return prev;
+          const existingExpenseIds = new Set(prev.expenses.map((e) => e.id));
+          const uniqueExpenses = incomingExpenses.filter(
+            (e) => !existingExpenseIds.has(e.id)
+          );
+
+          const existingTimeIds = new Set(prev.timeLogs.map((t) => t.id));
+          const uniqueTimeLogs = incomingTimeLogs.filter(
+            (t) => !existingTimeIds.has(t.id)
+          );
+
+          if (uniqueExpenses.length === 0 && uniqueTimeLogs.length === 0) {
+            return prev;
+          }
+
           return {
             ...prev,
-            expenses: [...uniqueIncoming, ...prev.expenses],
+            expenses:
+              uniqueExpenses.length > 0
+                ? [...uniqueExpenses, ...prev.expenses]
+                : prev.expenses,
+            timeLogs:
+              uniqueTimeLogs.length > 0
+                ? [...uniqueTimeLogs, ...prev.timeLogs]
+                : prev.timeLogs,
           };
         });
       } else {
@@ -157,15 +197,15 @@ export default function App() {
       }
     };
 
-    void pullWidgetExpenses();
+    void pullWidgetEntries();
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        void pullWidgetExpenses();
+        void pullWidgetEntries();
       }
     };
     const onFocus = () => {
-      void pullWidgetExpenses();
+      void pullWidgetEntries();
     };
 
     document.addEventListener('visibilitychange', onVisible);
@@ -329,7 +369,65 @@ export default function App() {
       expenses: [],
       savingSessions: [],
       loans: [],
+      timeLogs: [],
+      dayTypeOverrides: {},
     }));
+  };
+
+  const handleSaveTimeLog = (
+    data: {
+      title: string;
+      category: TimeCategory;
+      minutes: number;
+      date: string;
+      startTime: string;
+      note: string;
+    },
+    existingId?: string
+  ) => {
+    setState((prev) => {
+      if (existingId) {
+        return {
+          ...prev,
+          timeLogs: prev.timeLogs.map((log) =>
+            log.id === existingId ? { ...log, ...data } : log
+          ),
+        };
+      }
+      const nextLog: TimeLog = {
+        ...data,
+        id: `tl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: Date.now(),
+      };
+      return {
+        ...prev,
+        timeLogs: [nextLog, ...prev.timeLogs],
+      };
+    });
+    setSelectedDate(data.date);
+  };
+
+  const handleDeleteTimeLog = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      timeLogs: prev.timeLogs.filter((log) => log.id !== id),
+    }));
+  };
+
+  const handleSetDayKind = (date: string, kind: DayKind) => {
+    const defaultKind = getDefaultDayKind(date);
+    setState((prev) => {
+      const nextOverrides = { ...prev.dayTypeOverrides };
+      if (kind === defaultKind) {
+        delete nextOverrides[date];
+      } else {
+        nextOverrides[date] = kind;
+      }
+      return {
+        ...prev,
+        dayTypeOverrides: nextOverrides,
+      };
+    });
   };
 
   const handleSaveLoan = (
@@ -465,6 +563,16 @@ export default function App() {
     setShowTourPrompt(false);
   };
 
+  const openAddTimeLog = () => {
+    setEditingTimeLog(null);
+    setTimeSheetOpen(true);
+  };
+
+  const openEditTimeLog = (log: TimeLog) => {
+    setEditingTimeLog(log);
+    setTimeSheetOpen(true);
+  };
+
   const openEditExpense = (expense: Expense) => {
     setEditingExpense(expense);
     setExpenseSheetOpen(true);
@@ -480,7 +588,9 @@ export default function App() {
       ? 'Overall Report'
       : activeTab === 'savings'
       ? 'Saving Sessions'
-      : 'Gratuitous loan';
+      : activeTab === 'loans'
+      ? 'Gratuitous loan'
+      : 'Time Management';
 
   const sectionSubtitle =
     activeTab === 'daily'
@@ -489,7 +599,9 @@ export default function App() {
       ? 'Category distribution, daily trends, and saving balance'
       : activeTab === 'savings'
       ? 'Focused sprints, challenges, and goal jars'
-      : 'Interest-free records of money lent to or borrowed from others';
+      : activeTab === 'loans'
+      ? 'Interest-free records of money lent to or borrowed from others'
+      : 'Capture daily hours and analyze weekday, weekend, and holiday routines';
 
   return (
     <div className="h-dvh overflow-hidden md:h-auto md:min-h-dvh md:overflow-visible flex flex-col w-full max-w-full bg-[#F6F7F9] text-slate-900">
@@ -522,7 +634,7 @@ export default function App() {
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium"
+            className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium"
           >
             {NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
@@ -557,11 +669,27 @@ export default function App() {
             <button
               type="button"
               data-tour="add-expense"
-              onClick={openAddExpense}
+              onClick={
+                activeTab === 'time'
+                  ? openAddTimeLog
+                  : activeTab === 'loans'
+                  ? openNewLoan
+                  : activeTab === 'savings'
+                  ? () => setNewSessionOpen(true)
+                  : openAddExpense
+              }
               className="hidden md:inline-flex min-h-[40px] px-4 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.98] transition-all items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
-              <span>Add expense</span>
+              <span>
+                {activeTab === 'time'
+                  ? 'Log time'
+                  : activeTab === 'loans'
+                  ? 'Record loan'
+                  : activeTab === 'savings'
+                  ? 'New goal'
+                  : 'Add expense'}
+              </span>
             </button>
 
             <button
@@ -584,7 +712,7 @@ export default function App() {
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain md:overflow-visible max-w-5xl w-full mx-auto px-3.5 sm:px-6 pt-3.5 md:pt-5 pb-5 md:pb-12"
       >
         {/* View Subheader */}
-        <div className="flex items-center md:items-end justify-between gap-4 mb-3.5 md:mb-5">
+        <div className="flex items-center md:items-end justify-between gap-3 mb-3.5 md:mb-5">
           <div className="min-w-0">
             <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
               {sectionTitle}
@@ -593,6 +721,39 @@ export default function App() {
               {sectionSubtitle}
             </p>
           </div>
+
+          <button
+            type="button"
+            data-tour="add-expense"
+            onClick={
+              activeTab === 'time'
+                ? openAddTimeLog
+                : activeTab === 'loans'
+                ? openNewLoan
+                : activeTab === 'savings'
+                ? () => setNewSessionOpen(true)
+                : openAddExpense
+            }
+            aria-label={
+              activeTab === 'time'
+                ? 'Log daily time'
+                : activeTab === 'loans'
+                ? 'Record lend or borrow'
+                : activeTab === 'savings'
+                ? 'New saving session'
+                : 'Add daily expense'
+            }
+            className="md:hidden min-h-[40px] px-3.5 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.97] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-all"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {activeTab === 'time'
+                ? 'Log time'
+                : activeTab === 'savings'
+                ? 'Goal'
+                : 'Add'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -655,14 +816,26 @@ export default function App() {
             onDeleteRepayment={handleDeleteRepayment}
           />
         )}
+
+        {activeTab === 'time' && (
+          <TimeView
+            timeLogs={state.timeLogs}
+            dayTypeOverrides={state.dayTypeOverrides}
+            selectedDate={selectedDate}
+            onSelectDate={setSelectedDate}
+            onSetDayKind={handleSetDayKind}
+            onOpenAdd={openAddTimeLog}
+            onEditLog={openEditTimeLog}
+          />
+        )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (flex-anchored inside viewport, zero horizontal overflow) */}
+      {/* Mobile Bottom Navigation Bar (5 single-line tabs, zero overflow) */}
       <nav
         aria-label="Mobile navigation"
         className="md:hidden shrink-0 w-full max-w-full z-40 bg-white border-t border-slate-200/90 pb-safe"
       >
-        <div className="grid grid-cols-[minmax(0,0.82fr)_minmax(0,0.88fr)_minmax(0,0.92fr)_minmax(0,1.5fr)_minmax(0,0.88fr)] items-center h-[60px] px-1.5 gap-0.5 w-full">
+        <div className="grid grid-cols-[minmax(0,0.75fr)_minmax(0,0.82fr)_minmax(0,0.88fr)_minmax(0,1.68fr)_minmax(0,0.87fr)] items-center h-[60px] px-1.5 gap-0.5 w-full">
           <button
             type="button"
             onClick={() => setActiveTab('daily')}
@@ -715,32 +888,18 @@ export default function App() {
             </span>
           </button>
 
-          <div className="min-w-0 flex items-center justify-center pl-0.5">
-            <button
-              type="button"
-              data-tour="add-expense"
-              onClick={
-                activeTab === 'savings'
-                  ? () => setNewSessionOpen(true)
-                  : activeTab === 'loans'
-                  ? openNewLoan
-                  : openAddExpense
-              }
-              aria-label={
-                activeTab === 'savings'
-                  ? 'New saving session'
-                  : activeTab === 'loans'
-                  ? 'Record lend or borrow'
-                  : 'Add daily expense'
-              }
-              className="w-full min-h-[42px] px-1.5 rounded-xl bg-teal-700 text-white text-[11px] font-semibold flex items-center justify-center gap-0.5 active:scale-[0.97] transition-transform shadow-sm shadow-teal-900/15 whitespace-nowrap overflow-hidden"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {activeTab === 'savings' ? 'Goal' : 'Add'}
-              </span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('time')}
+            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
+              activeTab === 'time' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Clock className="w-5 h-5 shrink-0" />
+            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
+              Time
+            </span>
+          </button>
         </div>
       </nav>
 
@@ -784,6 +943,15 @@ export default function App() {
         currencySymbol={state.settings.currencySymbol}
         onClose={() => setRepaymentLoanId(null)}
         onSubmit={handleAddRepayment}
+      />
+
+      <TimeSheet
+        open={timeSheetOpen}
+        initialDate={selectedDate}
+        editingLog={editingTimeLog}
+        onClose={() => setTimeSheetOpen(false)}
+        onSave={handleSaveTimeLog}
+        onDelete={handleDeleteTimeLog}
       />
 
       <SettingsSheet

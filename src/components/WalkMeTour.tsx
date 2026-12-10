@@ -60,7 +60,7 @@ export const WALKME_STEPS: WalkMeStep[] = [
     tab: 'daily',
     title: '1×1 Quick Log home widget',
     description:
-      'Same size as a normal app icon. Place it on your Android home screen to log spending in one tap without opening the full app.',
+      'Same size as a normal app icon. Place it on your Android home screen to log either expenses or time spent in one tap without opening the full app.',
     preview: 'widget-1x1',
   },
   {
@@ -88,12 +88,20 @@ export const WALKME_STEPS: WalkMeStep[] = [
       'Keep interest-free records of money you lend or borrow, log partial repayments, and settle balances in one tap.',
   },
   {
+    id: 'time-routine',
+    target: 'time-hero',
+    tab: 'time',
+    title: 'Analyze time & routines',
+    description:
+      'Log daily hours, mark holidays, and compare how your routine shifts across weekdays, weekends, and holidays.',
+  },
+  {
     id: 'settings-trigger',
     target: 'settings-trigger',
     tab: 'daily',
     title: 'Budgets, currency & app lock',
     description:
-      'Open Budgets to change your currency, update spending caps, or lock Hisab Kitab with a 4-digit PIN and fingerprint.',
+      'Open Budgets to change your currency, update spending caps, export backups, or lock Hisab Kitab with a 4-digit PIN and fingerprint.',
   },
 ];
 
@@ -355,10 +363,10 @@ export function WalkMeTour({
                 <span className="font-semibold text-slate-800">1. Add once:</span> Long-press home screen → Widgets → Quick Log (1×1).
               </li>
               <li>
-                <span className="font-semibold text-slate-800">2. One-tap entry:</span> Pops open a fast amount & note box right on your home screen.
+                <span className="font-semibold text-slate-800">2. Expense or Time:</span> Pops open a fast switcher for amount &amp; notes or additive time chunks (+5m to +4h).
               </li>
               <li>
-                <span className="font-semibold text-slate-800">3. Auto-sync:</span> Entries appear in your Daily log and refresh your totals automatically.
+                <span className="font-semibold text-slate-800">3. Auto-sync:</span> Entries appear in your Daily or Time log and refresh your totals automatically.
               </li>
             </ul>
           </div>
