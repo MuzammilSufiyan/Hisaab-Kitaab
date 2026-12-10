@@ -76,6 +76,14 @@ const NAV_ITEMS: { id: ActiveTab; label: string; desktopLabel: string }[] = [
   { id: 'time', label: 'Time', desktopLabel: 'Time' },
 ];
 
+const NAV_ICON_MAP: Record<ActiveTab, typeof CalendarDays> = {
+  daily: CalendarDays,
+  report: BarChart3,
+  savings: Vault,
+  loans: HandCoins,
+  time: Clock,
+};
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
   const [activeTab, setActiveTab] = useState<ActiveTab>('daily');
@@ -668,6 +676,31 @@ export default function App() {
       ? 'Interest-free records of money lent to or borrowed from others'
       : 'Capture daily hours and analyze weekday, weekend, and holiday routines';
 
+  const primaryAddConfig =
+    activeTab === 'time'
+      ? {
+          label: 'Log time',
+          ariaLabel: 'Log daily time',
+          onClick: openAddTimeLog,
+        }
+      : activeTab === 'loans'
+      ? {
+          label: 'Record loan',
+          ariaLabel: 'Record lend or borrow',
+          onClick: openNewLoan,
+        }
+      : activeTab === 'savings'
+      ? {
+          label: 'New goal',
+          ariaLabel: 'New saving session',
+          onClick: () => setNewSessionOpen(true),
+        }
+      : {
+          label: 'Add expense',
+          ariaLabel: 'Add daily expense',
+          onClick: openAddExpense,
+        };
+
   return (
     <div className="h-dvh overflow-hidden md:h-auto md:min-h-dvh md:overflow-visible flex flex-col w-full max-w-full bg-[#F6F7F9] text-slate-900">
       {/* App Header (pinned in mobile shell, sticky on desktop) */}
@@ -734,27 +767,12 @@ export default function App() {
             <button
               type="button"
               data-tour="add-expense"
-              onClick={
-                activeTab === 'time'
-                  ? openAddTimeLog
-                  : activeTab === 'loans'
-                  ? openNewLoan
-                  : activeTab === 'savings'
-                  ? () => setNewSessionOpen(true)
-                  : openAddExpense
-              }
-              className="hidden md:inline-flex min-h-[40px] px-4 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.98] transition-all items-center gap-1.5 whitespace-nowrap shrink-0"
+              onClick={primaryAddConfig.onClick}
+              aria-label={primaryAddConfig.ariaLabel}
+              title={primaryAddConfig.label}
+              className="hidden md:inline-flex w-10 h-10 rounded-full bg-teal-700 text-white hover:bg-teal-800 active:scale-[0.96] transition-all items-center justify-center shrink-0"
             >
-              <Plus className="w-4 h-4" />
-              <span>
-                {activeTab === 'time'
-                  ? 'Log time'
-                  : activeTab === 'loans'
-                  ? 'Record loan'
-                  : activeTab === 'savings'
-                  ? 'New goal'
-                  : 'Add expense'}
-              </span>
+              <Plus className="w-5 h-5 stroke-[2.25]" />
             </button>
 
             <button
@@ -774,7 +792,7 @@ export default function App() {
       {/* Main Scrollable Content */}
       <main
         id="top"
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain md:overflow-visible max-w-5xl w-full mx-auto px-3.5 sm:px-6 pt-3.5 md:pt-5 pb-5 md:pb-12"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain md:overflow-visible max-w-5xl w-full mx-auto px-3.5 sm:px-6 pt-3.5 md:pt-5 pb-24 md:pb-12"
       >
         {/* View Subheader */}
         <div className="flex items-center md:items-end justify-between gap-3 mb-3.5 md:mb-5">
@@ -786,39 +804,6 @@ export default function App() {
               {sectionSubtitle}
             </p>
           </div>
-
-          <button
-            type="button"
-            data-tour="add-expense"
-            onClick={
-              activeTab === 'time'
-                ? openAddTimeLog
-                : activeTab === 'loans'
-                ? openNewLoan
-                : activeTab === 'savings'
-                ? () => setNewSessionOpen(true)
-                : openAddExpense
-            }
-            aria-label={
-              activeTab === 'time'
-                ? 'Log daily time'
-                : activeTab === 'loans'
-                ? 'Record lend or borrow'
-                : activeTab === 'savings'
-                ? 'New saving session'
-                : 'Add daily expense'
-            }
-            className="md:hidden min-h-[40px] px-3.5 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 active:scale-[0.97] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-all"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {activeTab === 'time'
-                ? 'Log time'
-                : activeTab === 'savings'
-                ? 'Goal'
-                : 'Add'}
-            </span>
-          </button>
 
           <button
             type="button"
@@ -898,76 +883,50 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (5 single-line tabs, zero overflow) */}
+      {/* Floating Common Add Button on Mobile (fixed-size round + button) */}
+      <button
+        type="button"
+        data-tour="add-expense"
+        onClick={primaryAddConfig.onClick}
+        aria-label={primaryAddConfig.ariaLabel}
+        title={primaryAddConfig.label}
+        className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-30 w-14 h-14 rounded-full bg-teal-700 text-white shadow-lg shadow-teal-900/25 hover:bg-teal-800 active:scale-[0.96] transition-all inline-flex items-center justify-center"
+      >
+        <Plus className="w-6 h-6 stroke-[2.5]" />
+      </button>
+
+      {/* Mobile Bottom Navigation Bar (5 equal-width tabs, 2-line wrap for long labels) */}
       <nav
         aria-label="Mobile navigation"
         className="md:hidden shrink-0 w-full max-w-full z-40 bg-white border-t border-slate-200/90 pb-safe"
       >
-        <div className="grid grid-cols-[minmax(0,0.75fr)_minmax(0,0.82fr)_minmax(0,0.88fr)_minmax(0,1.68fr)_minmax(0,0.87fr)] items-center h-[60px] px-1.5 gap-0.5 w-full">
-          <button
-            type="button"
-            onClick={() => setActiveTab('daily')}
-            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
-              activeTab === 'daily' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <CalendarDays className="w-5 h-5 shrink-0" />
-            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
-              Daily
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('report')}
-            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
-              activeTab === 'report' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <BarChart3 className="w-5 h-5 shrink-0" />
-            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
-              Report
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('savings')}
-            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
-              activeTab === 'savings' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Vault className="w-5 h-5 shrink-0" />
-            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
-              Savings
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('loans')}
-            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl px-0.5 transition-colors ${
-              activeTab === 'loans' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <HandCoins className="w-5 h-5 shrink-0" />
-            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
-              Gratuitous loan
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('time')}
-            className={`min-w-0 min-h-[46px] flex flex-col items-center justify-center rounded-xl transition-colors ${
-              activeTab === 'time' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Clock className="w-5 h-5 shrink-0" />
-            <span className="text-[10px] font-medium tracking-tight mt-0.5 whitespace-nowrap truncate max-w-full">
-              Time
-            </span>
-          </button>
+        <div className="grid grid-cols-5 items-stretch min-h-[60px] px-1 gap-0.5 w-full">
+          {NAV_ITEMS.map((item) => {
+            const Icon = NAV_ICON_MAP[item.id];
+            const isActive = activeTab === item.id;
+            const isLongLabel = item.label.length > 10;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full min-w-0 min-h-[48px] px-1 pt-2 pb-1 flex flex-col items-center justify-start rounded-xl transition-colors ${
+                  isActive ? 'text-teal-700' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-5 h-5 shrink-0" />
+                <span
+                  className={`mt-1 text-center font-medium tracking-tight max-w-full whitespace-normal break-words line-clamp-2 ${
+                    isLongLabel
+                      ? 'text-[9px] leading-[1.1]'
+                      : 'text-[10px] leading-[1.15]'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </nav>
 
